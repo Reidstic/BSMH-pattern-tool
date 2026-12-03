@@ -2,6 +2,15 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
+## [0.5.0] – 2026-12-03
+
+### Added
+- **Center on shape** (button, or ⇧C): click any shape and the crop centres on it, without resizing.
+
+### Changed
+- The uncut pattern beyond the zone always shows on the Pattern tab and is hidden on the other tabs. The setting and the G shortcut are gone.
+- Edge snapping while dragging is always on. The setting and the N shortcut are gone. Hold Shift to drag freely in a locked direction.
+
 ## [0.4.2] – 2026-12-03
 
 ### Changed

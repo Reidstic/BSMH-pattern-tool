@@ -26,7 +26,7 @@ const PRESETS = [
 const LOOK = { bg: '#EAEAEA', fill: '#FFFFFF' };
 
 const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy'];
-const DEFAULTS = { n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1, snap: true, ghost: true };
+const DEFAULTS = { n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1 };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
 
@@ -45,9 +45,13 @@ let pick = null;           // shape-fit mode: { ids: [] } or null
 
 // ---------------- tabs ----------------
 const TABS = [...document.querySelectorAll('.tabs [role=tab]')];
+let activeTab = 0;
 function selectTab(i) {
   const t = TABS[i];
   if (!t) return;
+  activeTab = i;
+  if (i !== 0) exitPick();
+  requestAnimationFrame(render);
   TABS.forEach(x => {
     const on = x === t;
     x.setAttribute('aria-selected', on);
@@ -162,13 +166,12 @@ function setRotation(a) {
 }
 
 // ---------------- position buttons ----------------
-$('ghost').onchange = e => setState({ ghost: e.target.checked });
-$('snap').onchange = e => setState({ snap: e.target.checked });
 $('btnCenter').onclick = () => { setState({ ox: pattern().anchor[0], oy: pattern().anchor[1] }); alignEdges(true, 0.03); };
 $('btnAlign').onclick = () => alignBest();
 $('btnFitH').onclick = () => fitNearest('y');
 $('btnFitW').onclick = () => fitNearest('x');
-$('btnShapes').onclick = () => (pick ? exitPick() : enterPick());
+$('btnShapes').onclick = () => (pick && pick.mode === 'fit' ? exitPick() : enterPick('fit'));
+$('btnCenterShape').onclick = () => (pick && pick.mode === 'center' ? exitPick() : enterPick('center'));
 document.querySelectorAll('.dp[data-edge]').forEach(b => { b.onclick = () => alignEdge(b.dataset.edge); });
 
 function syncControls() {
@@ -179,8 +182,8 @@ function syncControls() {
   $('zoneW').value = S.W; $('zoneH').value = S.H;
   $('gapRange').value = Math.min(S.gap, 80); $('gapNum').value = S.gap;
   $('sizeRange').value = clamp(S.size, 40, 400); $('sizeNum').value = Math.round(S.size);
-  $('ghost').checked = S.ghost; $('snap').checked = S.snap;
-  $('btnShapes').classList.toggle('active', !!pick);
+  $('btnShapes').classList.toggle('active', !!pick && pick.mode === 'fit');
+  $('btnCenterShape').classList.toggle('active', !!pick && pick.mode === 'center');
   drawDial();
 }
 
@@ -201,7 +204,8 @@ function render() {
   view.setAttribute('viewBox', vb.join(' '));
   const px = 1 / v; // one screen pixel in zone units
   let html = '';
-  if (S.ghost) {
+  // the uncut pattern beyond the zone shows while editing the pattern only
+  if (activeTab === 0) {
     const ghost = placeShapes(st, [vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]]);
     if (ghost.length < 6000) {
       html += `<g fill="none" stroke="#c9cbca" stroke-width="${px}">` +
@@ -254,7 +258,11 @@ function gapHint(res) {
 
 function banner() {
   const b = $('banner');
-  if (pick) {
+  if (pick && pick.mode === 'center') {
+    b.className = 'banner info'; b.hidden = false;
+    b.innerHTML = `<span><b>Center on shape:</b> click the shape the crop should centre on.</span><button id="pkX">Cancel</button>`;
+    $('pkX').onclick = () => exitPick();
+  } else if (pick) {
     b.className = 'banner info'; b.hidden = false;
     const n = pick.ids.length;
     b.innerHTML = `<span><b>Fit to shapes:</b> click one or two shapes (${n} selected), then choose how they should fill the zone.</span>` +
@@ -291,7 +299,7 @@ function setState(patch, { hash = true, record = true } = {}) {
 // ---------------- undo / redo ----------------
 // Every change is recorded. Quick runs of changes (a slider drag, scrolling,
 // one button that moves and resizes) are grouped into a single step.
-const HIST_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'snap', 'ghost'];
+const HIST_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy'];
 const snap = () => Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]));
 const sameSnap = (a, b) => HIST_KEYS.every(k => a[k] === b[k]);
 const hist = { list: [], i: -1 };
@@ -519,14 +527,29 @@ function autoFit() {
 }
 
 // ---------------- fit to shapes ----------------
-function enterPick() { pick = { ids: [] }; syncControls(); render(); }
+function enterPick(mode = 'fit') { pick = { mode, ids: [] }; syncControls(); render(); }
 function exitPick() { if (!pick) return; pick = null; syncControls(); render(); }
 function togglePick(id) {
+  if (pick.mode === 'center') { centerOnShape(id); exitPick(); return; }
   const i = pick.ids.indexOf(id);
   if (i >= 0) pick.ids.splice(i, 1);
   else { pick.ids.push(id); if (pick.ids.length > 2) pick.ids.shift(); }
   render();
 }
+// Move (no resize) so the chosen shape's centre sits at the centre of the zone.
+function centerOnShape(id) {
+  const sh = last.res.shapes.find(s => s.id === id);
+  if (!sh) return;
+  let a = 0, cx = 0, cy = 0;
+  const p = sh.poly;
+  for (let i = 0; i < p.length; i++) {
+    const [x0, y0] = p[i], [x1, y1] = p[(i + 1) % p.length], c = x0 * y1 - x1 * y0;
+    a += c; cx += (x0 + x1) * c; cy += (y0 + y1) * c;
+  }
+  cx /= 3 * a; cy /= 3 * a;
+  setState(shifted({ ...S, sx: 1, sy: 1 }, S.W / 2 - cx, S.H / 2 - cy));
+}
+
 function fitShapes(axis) {
   if (isStretched()) setState({ sx: 1, sy: 1 });
   const shapes = last.res.shapes.filter(s => pick.ids.includes(s.id));
@@ -555,7 +578,7 @@ function flash(msg) {
 let drag = null;
 stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture(e.pointerId); stage.classList.add('dragging'); stage.focus();
-  drag = { x: e.clientX, y: e.clientY, st: { ...S, sx: 1, sy: 1 }, moved: false, target: e.target, lines: S.snap ? linesAround(S, 0.6) : null };
+  drag = { x: e.clientX, y: e.clientY, st: { ...S, sx: 1, sy: 1 }, moved: false, target: e.target, lines: linesAround(S, 0.6) };
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) return;
@@ -641,8 +664,7 @@ const SHORTCUTS = [
     [kb('A'), 'Align nearest edges'],
     [kb('F') + ' / ' + kb(SHIFT, 'F'), 'Fit top & bottom / left & right'],
     [kb('S'), 'Fit to shapes'],
-    [kb('N'), 'Snap while dragging on/off'],
-    [kb('G'), 'Show pattern beyond the zone on/off'],
+    [kb(SHIFT, 'C'), 'Center on a shape'],
   ]],
 ];
 const keySection = ([h, rows]) => `<section><h3>${h}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>`;
@@ -699,12 +721,10 @@ document.addEventListener('keydown', e => {
     '}': () => setState({ gap: clamp(S.gap + 5, 0, 1000) }),
     '[': () => setState({ gap: clamp(S.gap - (e.shiftKey ? 5 : 1), 0, 1000) }),
     '{': () => setState({ gap: clamp(S.gap - 5, 0, 1000) }),
-    c: () => $('btnCenter').click(),
+    c: () => (e.shiftKey ? $('btnCenterShape').click() : $('btnCenter').click()),
     a: () => alignBest(),
     f: () => fitNearest(e.shiftKey ? 'x' : 'y'),
-    s: () => (pick ? exitPick() : enterPick()),
-    n: () => { setState({ snap: !S.snap }); flash(`Snap while dragging ${S.snap ? 'on' : 'off'}`); },
-    g: () => setState({ ghost: !S.ghost }),
+    s: () => $('btnShapes').click(),
   }[key];
   if (act) { e.preventDefault(); act(); }
 });
@@ -714,15 +734,14 @@ new ResizeObserver(() => render()).observe(stage);
 // ---------------- state in the URL ----------------
 function writeHash() {
   const q = NUM_KEYS.filter(k => !((k === 'sx' || k === 'sy') && S[k] === 1)).map(k => `${k}=${+S[k].toFixed(5)}`).join('&');
-  history.replaceState(null, '', '#' + q + (S.ghost ? '' : '&ghost=0') + (S.snap ? '' : '&snap=0'));
+  history.replaceState(null, '', '#' + q);
 }
 function readHash() {
   const o = {};
   for (const part of location.hash.replace(/^#/, '').split('&')) {
     const [k, v] = part.split('=');
     if (!k || v === undefined) continue;
-    if (k === 'ghost' || k === 'snap') o[k] = v !== '0';
-    else if (NUM_KEYS.includes(k) && isFinite(+v)) o[k] = +v;
+    if (NUM_KEYS.includes(k) && isFinite(+v)) o[k] = +v;
   }
   if (o.n && !PATTERNS[o.n - 1]) delete o.n;
   if ('gap' in o) o.gap = Math.round(o.gap);
@@ -745,7 +764,7 @@ window.PatternStudio = {
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
   alignEdges: () => alignBest(), alignEdge, undo, redo, history: () => ({ steps: hist.list.length, at: hist.i }), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
   stretchToEdges, rotations: () => allowedRotations(pattern()),
-  pickShapes: ids => { pick = { ids: ids.slice(0, 2) }; render(); }, fitShapes,
+  pickShapes: ids => { pick = { mode: 'fit', ids: ids.slice(0, 2) }; render(); }, fitShapes, centerOnShape,
   shapesInFrame: () => last.res.shapes.map(s => s.id),
 };
 

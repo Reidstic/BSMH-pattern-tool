@@ -24,10 +24,11 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 - **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. The tool warns when the gap is more than half the width of the pattern's smallest shapes.
 - **Pattern size:** 100% is the size each pattern starts at in an HD zone, and it scales with the zone's short edge. Scroll on the preview to resize around the cursor.
 - **Rotation:** a dial that snaps to the allowed angles. Those are multiples of 90°, plus the angles that line up with the pattern's own lines. Angles that would look identical because the pattern is symmetric are left out.
-- **Alignment:** drag the preview. With **Snap** on, pattern lines and corners click onto the crop edges while you drag.
+- **Alignment:** drag the preview. Pattern lines and corners snap onto the crop edges as you drag (hold Shift to lock the direction instead).
   - **Direction pad:** the four arrows move the pattern so the line or corner nearest that edge lines up with it. The centre button centres the pattern's main shape.
   - **Fit top & bottom** and **Fit left & right** resize slightly so the lines nearest those two edges meet them.
   - **Fit to shapes** fills the zone with one or two shapes you click.
+  - **Center on shape** centres the crop on a shape you click.
   - **Align nearest edges** lines up as many edges as it can from the nearest lines, moving and, if that helps, resizing slightly (never stretching).
 - The status bar shows which edges (T B L R) line up with the pattern, and warns about tiny edge pieces (outlined in orange on the preview) and oversized gaps.
 - The page URL stores the current settings, so a link reopens the same crop.

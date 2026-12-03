@@ -81,8 +81,7 @@
 
         <section class="group">
           <h2>Alignment</h2>
-          <p class="hint">Drag the preview to move the pattern. Arrow keys nudge (Shift for bigger steps).</p>
-          <label class="check"><input type="checkbox" id="snap" checked> Snap pattern lines to the edges while dragging</label>
+          <p class="hint">Drag the preview to move the pattern; pattern lines snap to the edges as you go. Hold Shift to lock the direction. Arrow keys nudge (Shift for bigger steps).</p>
 
           <div class="align-grid">
             <div class="dpad" role="group" aria-label="Align to one edge">
@@ -96,6 +95,7 @@
               <button id="btnFitH" type="button" title="Resize slightly so the lines nearest the top and bottom meet both edges">Fit top &amp; bottom</button>
               <button id="btnFitW" type="button" title="Resize slightly so the lines nearest the left and right meet both edges">Fit left &amp; right</button>
               <button id="btnShapes" type="button" title="Pick one or two shapes to fill the zone edge to edge">Fit to shapes…</button>
+              <button id="btnCenterShape" type="button" title="Pick a shape to centre the crop on">Center on shape…</button>
             </div>
           </div>
           <p class="hint">Arrows line the nearest pattern line up with that edge. The centre button centres the pattern's main shape. The fit buttons resize slightly so lines meet both opposite edges.</p>
@@ -103,7 +103,6 @@
           <button id="btnAlign" type="button" class="wide" title="Line up as many edges as possible">Align nearest edges</button>
           <p class="hint">Lines up as many edges as it can using the lines already nearest them. It moves the pattern and, if that gets more edges to line up, resizes it slightly (never more than about 15%). It never stretches.</p>
 
-          <label class="check"><input type="checkbox" id="ghost" checked> Show the pattern beyond the zone</label>
         </section>
       </div>
 
