@@ -15,17 +15,22 @@ The result has equal gaps between shapes, an outer margin equal to the gap, and 
 
 `0.x` versions are work in progress. `1.0.0` is the build delivered to the client. See [CHANGELOG.md](CHANGELOG.md).
 
-Current scope (0.1.0): render the seven foundational patterns correctly. That covers zone size, gap, pattern size, rotation, positioning with edge snapping, and preview styles. Colour, photography, text, animation and export come next.
+The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Only the Pattern tab works so far (0.2.0).
 
 ## Using it
 
 - **Pattern:** choose one of the seven foundational patterns.
 - **Pattern zone:** the final size of the area the pattern fills, in pixels. For print, use pixel dimensions at the output resolution (for example 2550 × 3300 for letter at 300 dpi).
-- **Gap:** the space between shapes and the outer margin. Corner rounding is always half the gap.
-- **Pattern size:** 100% is a comfortable, chunky default for each pattern. Scroll on the preview to resize around the cursor.
-- **Rotation:** 0°, 90°, 180° and 270° for every pattern, plus the angles that line up with each pattern's own lines.
-- **Position:** drag the preview. With **Snap** on, pattern lines and corners click onto the crop edges. **Align edges** nudges to the nearest lines. **Fit top & bottom** and **Fit left & right** adjust the size slightly so lines meet both opposite edges.
-- The status bar shows which edges (T B L R) currently line up with the pattern.
+- **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. The tool warns when the gap is more than half the width of the pattern's smallest shapes.
+- **Pattern size:** 100% is the size each pattern starts at in an HD zone, and it scales with the zone's short edge. Scroll on the preview to resize around the cursor.
+- **Rotation:** a dial that snaps to the allowed angles. Those are multiples of 90°, plus the angles that line up with the pattern's own lines. Angles that would look identical because the pattern is symmetric are left out.
+- **Position:** drag the preview. With **Snap** on, pattern lines and corners click onto the crop edges.
+  - **Align edges** nudges the pattern so the nearest line or corner meets an edge on each axis, without resizing.
+  - **Center pattern** centres the pattern's main shape.
+  - **Fit top & bottom** and **Fit left & right** resize slightly so lines meet both opposite edges.
+  - **Fit to shapes** fills the zone with one or two shapes you click.
+  - **Stretch to all edges** stretches the pattern by up to 3% so lines meet all four edges. It warns while active and is removed when the rotation or pattern changes.
+- The status bar shows which edges (T B L R) line up with the pattern, and warns about tiny edge pieces (outlined in orange on the preview) and oversized gaps.
 - The page URL stores the current settings, so a link reopens the same crop.
 
 ## Running locally
@@ -48,7 +53,7 @@ GitHub Pages serves the `main` branch root (Settings → Pages → Deploy from a
 
 - a version bump in `js/version.js` (shown in the tool's header)
 - an entry in `CHANGELOG.md`
-- a git tag (`v0.1.0`, …) and a GitHub release
+- a GitHub release with a matching tag (`v0.1.0`, …), created on GitHub from `main`
 
 Minor (`0.2.0`) for new features, patch (`0.2.1`) for fixes.
 
@@ -61,7 +66,7 @@ Minor (`0.2.0`) for new features, patch (`0.2.1`) for fixes.
 - **04 (woven)** keeps its centre row and repeats the woven chevron rows outward above and below.
 
 ```
-python3 tools/build_patterns.py && python3 tools/make_js.py
+python3 tools/build_patterns.py && python3 tools/symmetry.py && python3 tools/make_js.py
 ```
 
 ## Files
@@ -80,4 +85,4 @@ tools/              pattern extraction scripts
 
 ## Scripting
 
-`window.PatternStudio` exposes `get()`, `set({...})`, `svg()`, `alignEdges()`, `fitHeight()` and `fitWidth()` for testing and automation.
+`window.PatternStudio` exposes `get()`, `set({...})`, `svg()`, `info()`, `alignEdges()`, `fitHeight()`, `fitWidth()`, `stretchToEdges()`, `rotations()`, `pickShapes(ids)`, `fitShapes('x'|'y')` and `shapesInFrame()` for testing and automation.

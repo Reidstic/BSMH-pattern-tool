@@ -2,6 +2,25 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
+## [0.2.0] – 2026-12-03
+
+### Added
+- Tabs for the steps of the workflow: Pattern, Color, Photo, Text and Export. Only Pattern works so far.
+- A rotation dial in place of the angle buttons. It snaps to the allowed angles.
+- **Fit to shapes:** click one or two shapes, then fill the zone with them top to bottom or left to right.
+- **Stretch to all edges:** stretches the pattern by up to 3% so lines meet all four edges. A banner shows how much it's stretched and has a button to remove the stretch. Changing the rotation or the pattern also removes it.
+- A warning for tiny shapes at the edges, with those shapes outlined in orange on the preview.
+- A warning when the gap is too large for the pattern size (more than half the width of the smallest shapes). The gap section shows the largest gap that works at the current size.
+
+### Changed
+- Pattern 01 now starts centred on a hexagon. Every pattern starts centred, with lines on two opposite edges, picking whichever fit leaves no tiny pieces.
+- Pattern size 100% now means the starting size for each pattern in an HD zone. It scales with the zone's short edge.
+- Rotations that look the same because the pattern is symmetric are no longer offered. For example, pattern 07 offers only 0° and 45°.
+- The gap is always a whole number of pixels.
+- "Reset position" is now **Center pattern**: it centres the pattern's main shape without changing the size.
+- The preview always uses White on Gray 300. Colour moves to the Color tab.
+- Removed the render-time readout from the status bar.
+
 ## [0.1.0] – 2026-12-03
 
 First working build: pattern rendering only.

@@ -2,9 +2,14 @@ import { PATTERNS } from './patterns.js';
 import { VERSION } from './version.js';
 import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform } from './geometry.js';
 
-// Size 100% for each pattern: a comfortable, chunky starting point on a
-// 1080px short edge (pattern units are the original 1920 x 1080 artboards).
-const BASE = { 1: 2.2, 2: 2.4, 3: 1.5, 4: 1.7, 5: 2.6, 6: 2.6, 7: 1.7 };
+// Pattern size 100% = the size the tool starts each pattern at in an
+// HD (1920 x 1080) zone: centred, with lines on the top and bottom edges.
+// It scales with the zone's short edge, so 100% looks similar at any size.
+// (Pattern units are the original 1920 x 1080 artboards.)
+const BASE = { 1: 3.6198, 2: 2.2291, 3: 1.5463, 4: 1.6512, 5: 2.8896, 6: 2.4768, 7: 1.8576 };
+
+// The most the pattern may be stretched to meet all four edges (3%).
+const MAX_STRETCH = 0.03;
 
 const PRESETS = [
   ['HD landscape', 1920, 1080],
@@ -17,13 +22,11 @@ const PRESETS = [
   ['Letter (8.5 × 11 in @ 300 dpi)', 2550, 3300],
 ];
 
-const STYLES = {
-  white: { label: 'White on Gray 300', bg: '#EAEAEA', fill: '#FFFFFF' },
-  gray: { label: 'Gray on white', bg: '#FFFFFF', fill: '#C1C3C2' },
-  lines: { label: 'Outlines', bg: '#FFFFFF', fill: 'none', stroke: '#0033A0' },
-};
+// Preview colours for now; real colour comes with the Color tab.
+const LOOK = { bg: '#EAEAEA', fill: '#FFFFFF' };
 
-const DEFAULTS = { n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 0, oy: 0, snap: true, style: 'gray', ghost: true };
+const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy'];
+const DEFAULTS = { n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1, snap: true, ghost: true };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
 
@@ -33,28 +36,47 @@ const NS = 'http://www.w3.org/2000/svg';
 
 const pattern = () => PATTERNS[S.n - 1];
 const scaleOf = st => BASE[st.n] * (st.size / 100) * Math.min(st.W, st.H) / 1080;
-const engineState = (st = S) => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy });
+const engineState = (st = S) => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy, stretchX: st.sx, stretchY: st.sy });
+const isStretched = (st = S) => Math.abs(st.sx - 1) > 1e-6 || Math.abs(st.sy - 1) > 1e-6;
 
 let viewFit = { v: 1, x0: 0, y0: 0 };
 let last = null;
+let pick = null;           // shape-fit mode: { ids: [] } or null
 
-// ---------------- UI setup ----------------
+// ---------------- tabs ----------------
+document.querySelectorAll('.tabs [role=tab]').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('.tabs [role=tab]').forEach(x => {
+      const on = x === t;
+      x.setAttribute('aria-selected', on);
+      $(x.getAttribute('aria-controls')).hidden = !on;
+    });
+  };
+});
+
+// ---------------- pattern list ----------------
 $('version').textContent = 'v' + VERSION;
 
 function thumbSVG(pat) {
-  const st = { pattern: pat, W: 120, H: 120, gap: 3, scale: BASE[pat.num] * 0.2, rotation: 0, ox: 0, oy: 0 };
+  const st = { pattern: pat, W: 120, H: 120, gap: 3, scale: BASE[pat.num] * 0.2, rotation: 0, ox: pat.anchor[0], oy: pat.anchor[1] };
   const r = buildPattern(st);
-  return `<svg viewBox="0 0 120 120" xmlns="${NS}"><rect width="120" height="120" fill="#fff"/>${r.segments.map(s => `<path d="${s.d}" fill="#C1C3C2"/>`).join('')}</svg>`;
+  return `<svg viewBox="0 0 120 120" xmlns="${NS}"><rect width="120" height="120" fill="${LOOK.bg}"/>${r.segments.map(s => `<path d="${s.d}" fill="#fff"/>`).join('')}</svg>`;
 }
 PATTERNS.forEach(p => {
   const b = document.createElement('button');
   b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.n = p.num;
   b.title = `Pattern ${String(p.num).padStart(2, '0')} · ${p.name}`;
   b.innerHTML = thumbSVG(p) + `<span class="num">${String(p.num).padStart(2, '0')}</span>`;
-  b.onclick = () => { setState({ n: p.num, ox: 0, oy: 0, size: 100, rotation: allowedRotations(p).includes(S.rotation) ? S.rotation : 0 }); autoFit(); };
+  b.onclick = () => {
+    exitPick();
+    const rot = allowedRotations(p).includes(S.rotation) ? S.rotation : 0;
+    setState({ n: p.num, ox: p.anchor[0], oy: p.anchor[1], size: 100, rotation: rot, sx: 1, sy: 1 });
+    autoFit();
+  };
   $('patternList').appendChild(b);
 });
 
+// ---------------- zone ----------------
 PRESETS.forEach(([name, w, h], i) => {
   const o = document.createElement('option'); o.value = i; o.textContent = `${name} — ${w} × ${h}`; $('preset').appendChild(o);
 });
@@ -63,21 +85,77 @@ $('preset').onchange = e => { if (e.target.value === 'custom') return; const [, 
 $('zoneW').onchange = e => setState({ W: clamp(Math.round(+e.target.value || S.W), 50, 20000) });
 $('zoneH').onchange = e => setState({ H: clamp(Math.round(+e.target.value || S.H), 50, 20000) });
 
-$('gapRange').oninput = e => setState({ gap: +e.target.value });
-$('gapNum').onchange = e => setState({ gap: clamp(+e.target.value || 0, 0, 1000) });
+// ---------------- gap & size ----------------
+$('gapRange').oninput = e => setState({ gap: Math.round(+e.target.value) });
+$('gapNum').onchange = e => setState({ gap: clamp(Math.round(+e.target.value || 0), 0, 1000) });
 $('sizeRange').oninput = e => setState({ size: +e.target.value });
 $('sizeNum').onchange = e => setState({ size: clamp(+e.target.value || 100, 10, 2000) });
 
-Object.entries(STYLES).forEach(([k, s]) => {
-  const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.k = k; b.textContent = s.label;
-  b.onclick = () => setState({ style: k }); $('styleList').appendChild(b);
+// ---------------- rotation dial ----------------
+const dial = $('dial');
+function drawDial() {
+  const rots = allowedRotations(pattern());
+  const sym = pattern().symmetry || 360;
+  const C = 80, R = 52;
+  const pt = (deg, r) => { const a = (deg - 90) * Math.PI / 180; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
+  let h = `<circle class="ring" cx="${C}" cy="${C}" r="${R}"/>`;
+  // ticks for every equivalent angle around the circle; labels for the distinct ones
+  for (let k = 0; k * sym < 360; k++) for (const a of rots) {
+    const deg = a + k * sym, on = a === S.rotation, main = k === 0;
+    const [x1, y1] = pt(deg, R - 7), [x2, y2] = pt(deg, R + 1);
+    h += `<line class="tick${main ? ' main' : ''}${on ? ' on' : ''}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+    if (main) { const [lx, ly] = pt(deg, R + 15); h += `<text class="lbl${on ? ' on' : ''}" x="${lx}" y="${ly}">${a}°</text>`; }
+  }
+  const [hx, hy] = pt(S.rotation, R - 12);
+  h += `<line class="hand" x1="${C}" y1="${C}" x2="${hx}" y2="${hy}"/><circle class="knob" cx="${hx}" cy="${hy}" r="5"/>`;
+  h += `<text class="val" x="${C}" y="${C + 22}">${S.rotation}°</text>`;
+  dial.innerHTML = h;
+  dial.setAttribute('aria-valuenow', S.rotation);
+  dial.setAttribute('aria-valuetext', S.rotation + ' degrees');
+  $('rotHint').textContent = sym < 360
+    ? `Pattern ${String(S.n).padStart(2, '0')} looks the same turned ${sym}°, so only ${rots.length} distinct angles are offered.`
+    : `${rots.length} angles that keep the pattern's lines on the grid.`;
+}
+function rotationFromPointer(e) {
+  const r = dial.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * 160 - 80, y = (e.clientY - r.top) / r.height * 160 - 80;
+  const deg = (Math.atan2(y, x) * 180 / Math.PI + 90 + 360) % 360;
+  const rots = allowedRotations(pattern()), sym = pattern().symmetry || 360;
+  let best = rots[0], bd = 1e9;
+  for (let k = 0; k * sym < 360; k++) for (const a of rots) {
+    const d = Math.abs(((deg - (a + k * sym)) % 360 + 540) % 360 - 180);
+    if (d < bd) { bd = d; best = a; }
+  }
+  return best;
+}
+let dialDrag = false;
+dial.addEventListener('pointerdown', e => { dialDrag = true; dial.setPointerCapture(e.pointerId); setRotation(rotationFromPointer(e)); });
+dial.addEventListener('pointermove', e => { if (dialDrag) setRotation(rotationFromPointer(e)); });
+dial.addEventListener('pointerup', () => { dialDrag = false; });
+dial.addEventListener('keydown', e => {
+  const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+  if (!step) return;
+  e.preventDefault();
+  const rots = allowedRotations(pattern());
+  const i = rots.indexOf(S.rotation);
+  setRotation(rots[(i + step + rots.length) % rots.length]);
 });
+function setRotation(a) {
+  if (a === S.rotation) return;
+  const patch = { rotation: a };
+  if (isStretched()) { patch.sx = 1; patch.sy = 1; }   // stretching never survives a rotation
+  setState(patch);
+}
+
+// ---------------- position buttons ----------------
 $('ghost').onchange = e => setState({ ghost: e.target.checked });
 $('snap').onchange = e => setState({ snap: e.target.checked });
-$('btnCenter').onclick = () => setState({ ox: 0, oy: 0 });
+$('btnCenter').onclick = () => { setState({ ox: pattern().anchor[0], oy: pattern().anchor[1] }); alignEdges(true, 0.03); };
 $('btnAlign').onclick = () => alignEdges();
 $('btnFitH').onclick = () => fitAxis('y');
 $('btnFitW').onclick = () => fitAxis('x');
+$('btnShapes').onclick = () => (pick ? exitPick() : enterPick());
+$('btnStretch').onclick = () => stretchToEdges();
 
 function syncControls() {
   document.querySelectorAll('#patternList button').forEach(b => b.setAttribute('aria-checked', +b.dataset.n === S.n));
@@ -87,14 +165,9 @@ function syncControls() {
   $('zoneW').value = S.W; $('zoneH').value = S.H;
   $('gapRange').value = Math.min(S.gap, 80); $('gapNum').value = S.gap;
   $('sizeRange').value = clamp(S.size, 40, 400); $('sizeNum').value = Math.round(S.size);
-  const rl = $('rotList'); rl.innerHTML = '';
-  allowedRotations(pattern()).forEach(a => {
-    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio');
-    b.textContent = a + '°'; b.setAttribute('aria-checked', a === S.rotation);
-    b.onclick = () => setState({ rotation: a }); rl.appendChild(b);
-  });
-  document.querySelectorAll('#styleList button').forEach(b => b.setAttribute('aria-checked', b.dataset.k === S.style));
   $('ghost').checked = S.ghost; $('snap').checked = S.snap;
+  $('btnShapes').classList.toggle('active', !!pick);
+  drawDial();
 }
 
 // ---------------- rendering ----------------
@@ -108,46 +181,84 @@ function render() {
   computeFit();
   const { v, x0, y0, sw, sh } = viewFit;
   const st = engineState();
-  const t0 = performance.now();
   const res = buildPattern(st);
   last = { st, res };
-  const sty = STYLES[S.style];
   const vb = [-x0 / v, -y0 / v, sw / v, sh / v];
   view.setAttribute('viewBox', vb.join(' '));
+  const px = 1 / v; // one screen pixel in zone units
   let html = '';
   if (S.ghost) {
     const ghost = placeShapes(st, [vb[0], vb[1], vb[0] + vb[2], vb[1] + vb[3]]);
     if (ghost.length < 6000) {
-      html += `<g fill="none" stroke="#c9cbca" stroke-width="1" vector-effect="non-scaling-stroke">` +
-        ghost.map(g => `<polygon vector-effect="non-scaling-stroke" points="${g.poly.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`).join('') + '</g>';
+      html += `<g fill="none" stroke="#c9cbca" stroke-width="${px}">` +
+        ghost.map(g => `<polygon points="${g.poly.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`).join('') + '</g>';
     }
   }
-  html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" fill="${sty.bg}" stroke="#d6d7d7" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
-  html += `<g fill="${sty.fill}"${sty.stroke ? ` stroke="${sty.stroke}" stroke-width="1" vector-effect="non-scaling-stroke"` : ''}>` +
-    res.segments.map(s => `<path d="${s.d}"${sty.stroke ? ' vector-effect="non-scaling-stroke"' : ''}/>`).join('') + '</g>';
+  html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" fill="${LOOK.bg}" stroke="#d6d7d7" stroke-width="${px}"/>`;
+  html += `<g fill="${LOOK.fill}">` + res.segments.map(s => `<path data-sid="${s.shapeId}" d="${s.d}"/>`).join('') + '</g>';
+  // warnings and selection drawn on top (editor only, never exported)
+  const tiny = res.segments.filter(s => s.tiny);
+  if (tiny.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + tiny.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
+  if (pick && pick.ids.length) {
+    const sel = res.shapes.filter(s => pick.ids.includes(s.id));
+    html += `<g fill="rgba(0,51,160,.18)" stroke="#0033A0" stroke-width="${2.5 * px}" pointer-events="none">` +
+      sel.map(s => `<polygon points="${s.poly.map(p => p.join(',')).join(' ')}"/>`).join('') + '</g>';
+  }
   view.innerHTML = html;
-  const ms = performance.now() - t0;
-  status(res, ms);
+  status(res);
+  gapHint(res);
+  banner();
 }
 
 function edgeState() {
-  const st = engineState();
-  const h = st.gap / 2, m = [h, h, st.W - h, st.H - h];
+  const m = maskOf(S);
   const L = linesAround(S, 0.15);
   const near = (arr, v) => arr.some(x => Math.abs(x - v) < 0.01);
   const X = snapX(L), Y = snapY(L);
   return { T: near(Y, m[1]), B: near(Y, m[3]), L: near(X, m[0]), R: near(X, m[2]) };
 }
 
-function status(res, ms) {
+function status(res) {
   const e = edgeState();
   const chip = (k, label) => `<span class="edge${e[k] ? ' on' : ''}" title="${label} edge ${e[k] ? 'lines up with the pattern' : 'cuts through shapes'}">${k}</span>`;
   $('status').innerHTML =
     `<span><b>${res.segments.length}</b> shapes</span>` +
+    (res.tiny ? `<span class="warn" title="Outlined in orange on the preview. Try moving or resizing the pattern so the edges land on lines.">⚠ ${res.tiny} tiny shape${res.tiny > 1 ? 's' : ''} at the edges</span>` : '') +
+    (res.gapTooBig ? `<span class="warn" title="Gaps should be no more than half the width of the smallest shapes.">⚠ Gap is too large for this pattern size (max ${res.maxGap}px)</span>` : '') +
     (res.removed ? `<span><b>${res.removed}</b> sliver${res.removed > 1 ? 's' : ''} removed</span>` : '') +
     `<span class="edges">Edges aligned ${chip('T', 'Top')}${chip('B', 'Bottom')}${chip('L', 'Left')}${chip('R', 'Right')}</span>` +
-    `<span>${S.W} × ${S.H} px · gap ${S.gap}px · corner radius ${+(S.gap / 2).toFixed(2)}px</span>` +
-    `<span style="margin-left:auto">${ms.toFixed(0)} ms</span>`;
+    `<span>${S.W} × ${S.H} px · gap ${S.gap}px · corner radius ${+(S.gap / 2).toFixed(1)}px</span>`;
+}
+
+function gapHint(res) {
+  const el = $('gapHint');
+  el.className = 'hint' + (res.gapTooBig ? ' warn' : '');
+  el.textContent = res.gapTooBig
+    ? `Too large for this pattern size: keep the gap at ${res.maxGap}px or less, or make the pattern bigger.`
+    : `Space between shapes and the outer margin. Corners round to half the gap. Up to ${res.maxGap}px works at this size.`;
+}
+
+function banner() {
+  const b = $('banner');
+  if (pick) {
+    b.className = 'banner info'; b.hidden = false;
+    const n = pick.ids.length;
+    b.innerHTML = `<span><b>Fit to shapes:</b> click one or two shapes (${n} selected), then choose how they should fill the zone.</span>` +
+      `<button class="primary" id="pkV" ${n ? '' : 'disabled'}>Fill top to bottom</button>` +
+      `<button class="primary" id="pkH" ${n ? '' : 'disabled'}>Fill left to right</button>` +
+      `<button id="pkX">Done</button>`;
+    $('pkV').onclick = () => fitShapes('y');
+    $('pkH').onclick = () => fitShapes('x');
+    $('pkX').onclick = () => exitPick();
+  } else if (isStretched()) {
+    b.className = 'banner'; b.hidden = false;
+    const pct = v => (v >= 1 ? '+' : '') + ((v - 1) * 100).toFixed(1) + '%';
+    const parts = [];
+    if (Math.abs(S.sx - 1) > 1e-6) parts.push(`${pct(S.sx)} wide`);
+    if (Math.abs(S.sy - 1) > 1e-6) parts.push(`${pct(S.sy)} tall`);
+    b.innerHTML = `<span>⚠ <b>Pattern stretched</b> ${parts.join(', ')} — angles are slightly off true. Changing the rotation or pattern removes the stretch.</span><button id="unstretch">Remove stretch</button>`;
+    $('unstretch').onclick = () => setState({ sx: 1, sy: 1 });
+  } else { b.hidden = true; b.innerHTML = ''; }
 }
 
 let raf = 0;
@@ -169,8 +280,9 @@ function shifted(st, dx, dy) {
 
 // Snap targets: straight pattern lines along this axis (at the current
 // rotation) and the points where pattern lines meet.
-const snapX = L => L.sx || (L.sx = [...L.xs, ...L.vx].sort((a, b) => a - b));
-const snapY = L => L.sy || (L.sy = [...L.ys, ...L.vy].sort((a, b) => a - b));
+const dedupe = arr => { arr.sort((a, b) => a - b); const o = []; for (const v of arr) if (!o.length || v - o[o.length - 1] > 0.01) o.push(v); return o; };
+const snapX = L => L.sx || (L.sx = dedupe([...L.xs, ...L.vx]));
+const snapY = L => L.sy || (L.sy = dedupe([...L.ys, ...L.vy]));
 
 function maskOf(st) { const h = st.gap / 2; return [h, h, st.W - h, st.H - h]; }
 
@@ -178,7 +290,7 @@ function bestSnap(lines, targets, delta) {
   let best = null;
   for (const t of targets) for (const l of lines) {
     const d = t - (l + delta);
-    if (!best || Math.abs(d) < Math.abs(best)) best = d;
+    if (best === null || Math.abs(d) < Math.abs(best)) best = d;
   }
   return best;
 }
@@ -188,62 +300,142 @@ function linesAround(st, grow = 0.6) {
   return axisLines(engineState(st), [m[0] - w * grow, m[1] - h * grow, m[2] + w * grow, m[3] + h * grow]);
 }
 
-function alignEdges(silent = false) {
+// Nudge (no resizing) so the nearest line or corner meets an edge on each axis.
+function alignEdges(silent = false, reach = 0.08) {
   const m = maskOf(S), L = linesAround(S, 0.1);
-  // only nudge when a line or corner is reasonably close; otherwise leave that axis alone
   let dy = bestSnap(snapY(L), [m[1], m[3]], 0), dx = bestSnap(snapX(L), [m[0], m[2]], 0);
-  if (dy === null || Math.abs(dy) > S.H * 0.08) dy = 0;
-  if (dx === null || Math.abs(dx) > S.W * 0.08) dx = 0;
+  if (dy === null || Math.abs(dy) > S.H * reach) dy = 0;
+  if (dx === null || Math.abs(dx) > S.W * reach) dx = 0;
   if (!dx && !dy) { if (!silent) flash('Nothing close enough to align — drag nearer an edge first.'); return; }
   setState(shifted(S, dx, dy));
 }
 
+// Pairs of lines that could span [lo, hi] after scaling about c by `ratio`.
+function spanPairs(arr, lo, hi, c, minR, maxR) {
+  const out = [];
+  const dMin = (hi - lo) / maxR, dMax = (hi - lo) / minR;
+  for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
+    const d = arr[j] - arr[i];
+    if (d < dMin) continue;
+    if (d > dMax) break;            // arr is sorted
+    const ratio = (hi - lo) / d;
+    const landed = c + (arr[i] - c) * ratio;
+    out.push({ ratio, a: arr[i], shift: lo - landed });
+  }
+  return out;
+}
+
 // Change size a little so two pattern lines meet both edges of one axis.
-function fitAxis(axis, silent = false) {
-  const m = maskOf(S);
-  const L = linesAround(S, 0.8);
+// Returns the state patch (or null) without applying it.
+function fitAxisPatch(st, axis, { centered = false, range = [0.7, 1.45] } = {}) {
+  const m = maskOf(st);
+  const L = linesAround(st, 0.4);
   const arr = axis === 'y' ? snapY(L) : snapX(L);
   const lo = axis === 'y' ? m[1] : m[0], hi = axis === 'y' ? m[3] : m[2];
-  const c = axis === 'y' ? S.H / 2 : S.W / 2;
+  const c = axis === 'y' ? st.H / 2 : st.W / 2;
   const span = hi - lo;
   let best = null;
-  for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
-    const ratio = span / (arr[j] - arr[i]);
-    if (ratio < 0.7 || ratio > 1.45) continue;
-    const score = Math.abs(Math.log(ratio));
-    if (!best || score < best.score - 1e-9) best = { score, ratio, a: arr[i] };
+  for (const p of spanPairs(arr, lo, hi, c, range[0], range[1])) {
+    const score = Math.abs(Math.log(p.ratio)) + (centered ? 3 * Math.abs(p.shift) / span : 0);
+    if (!best || score < best.score - 1e-9) best = { ...p, score };
   }
-  if (!best) { if (!silent) flash('No nearby fit at this size — try resizing first.'); return false; }
-  const size = S.size * best.ratio;
-  const newA = c + (best.a - c) * best.ratio;   // where line a lands after scaling about the centre
-  const d = lo - newA;
-  const next = { ...S, size };
-  const pos = shifted(next, axis === 'x' ? d : 0, axis === 'y' ? d : 0);
-  setState({ size, ...pos });
+  if (!best) return null;
+  const size = st.size * best.ratio;
+  const next = { ...st, size };
+  return { size, ...shifted(next, axis === 'x' ? best.shift : 0, axis === 'y' ? best.shift : 0) };
+}
+function fitAxis(axis, opts = {}) {
+  const patch = fitAxisPatch(S, axis, opts);
+  if (!patch) { if (!opts.silent) flash('No nearby fit at this size — try resizing first.'); return false; }
+  setState(patch);
   return true;
 }
 
-// Start each pattern from a clean crop: lines on the top and bottom edges,
-// and on a side edge where one is close.
+// Stretch (≤ 3%) so lines meet all four edges.
+function stretchToEdges() {
+  const base = { ...S, sx: 1, sy: 1 };
+  const m = maskOf(base), L = linesAround(base, 0.25);
+  // keep the most promising pairs on each axis (patterns at odd angles have thousands)
+  const top = arr => arr.sort((a, b) => Math.abs(Math.log(a.ratio)) - Math.abs(Math.log(b.ratio))).slice(0, 600);
+  const ys = top(spanPairs(snapY(L), m[1], m[3], S.H / 2, 0.85, 1.2));
+  const xs = top(spanPairs(snapX(L), m[0], m[2], S.W / 2, 0.85, 1.2));
+  xs.sort((a, b) => a.ratio - b.ratio);
+  let best = null;
+  for (const y of ys) {
+    // binary search for x pairs whose ratio is within the stretch limit of this one
+    const lo = y.ratio * (1 - MAX_STRETCH), hi = y.ratio * (1 + MAX_STRETCH);
+    let a = 0, b = xs.length;
+    while (a < b) { const mid = (a + b) >> 1; if (xs[mid].ratio < lo) a = mid + 1; else b = mid; }
+    for (let i = a; i < xs.length && xs[i].ratio <= hi; i++) {
+      const x = xs[i], st = x.ratio / y.ratio;
+      const score = 4 * Math.abs(Math.log(st)) + Math.abs(Math.log(y.ratio)) + Math.abs(Math.log(x.ratio));
+      if (!best || score < best.score) best = { x, y, st, score };
+    }
+  }
+  if (!best) { flash(`Nothing close enough — the pattern would need more than ${MAX_STRETCH * 100}% stretch. Try resizing or moving it first.`); return; }
+  // scale uniformly to fit the height, then stretch the width the rest of the way
+  const size = S.size * best.y.ratio;
+  const cx = S.W / 2;
+  const landedX = cx + (best.x.a - cx) * best.x.ratio;
+  const next = { ...S, size, sx: best.st, sy: 1 };
+  setState({ size, sx: best.st, sy: 1, ...shifted(next, m[0] - landedX, best.y.shift) });
+  if (Math.abs(best.st - 1) < 1e-6) flash('Lines already meet all four edges — no stretch needed.');
+}
+
+// Start each pattern from a clean crop centred on its main shape: try fitting
+// the height and the width, and keep whichever leaves fewer tiny edge pieces.
 function autoFit() {
-  fitAxis(S.H >= S.W ? 'x' : 'y', true);
-  alignEdges(true);
+  const opts = { centered: true, range: [0.8, 1.25] };
+  const cands = ['y', 'x'].map(ax => fitAxisPatch(S, ax, opts)).filter(Boolean).map(patch => {
+    const r = buildPattern(engineState({ ...S, ...patch }));
+    return { patch, tiny: r.tiny, change: Math.abs(Math.log(patch.size / S.size)) };
+  });
+  if (!cands.length) return;
+  cands.sort((a, b) => a.tiny - b.tiny || a.change - b.change);
+  setState(cands[0].patch);
+}
+
+// ---------------- fit to shapes ----------------
+function enterPick() { pick = { ids: [] }; syncControls(); render(); }
+function exitPick() { if (!pick) return; pick = null; syncControls(); render(); }
+function togglePick(id) {
+  const i = pick.ids.indexOf(id);
+  if (i >= 0) pick.ids.splice(i, 1);
+  else { pick.ids.push(id); if (pick.ids.length > 2) pick.ids.shift(); }
+  render();
+}
+function fitShapes(axis) {
+  const shapes = last.res.shapes.filter(s => pick.ids.includes(s.id));
+  if (!shapes.length) return;
+  const k = axis === 'y' ? 1 : 0;
+  const vals = shapes.flatMap(s => s.poly.map(p => p[k]));
+  const a = Math.min(...vals), b = Math.max(...vals);
+  const m = maskOf(S), lo = axis === 'y' ? m[1] : m[0], hi = axis === 'y' ? m[3] : m[2];
+  const c = axis === 'y' ? S.H / 2 : S.W / 2;
+  const ratio = (hi - lo) / (b - a);
+  const size = clamp(S.size * ratio, 10, 2000);
+  const r = size / S.size;
+  const landed = c + (a - c) * r;
+  const next = { ...S, size };
+  setState({ size, ...shifted(next, axis === 'x' ? lo - landed : 0, axis === 'y' ? lo - landed : 0) });
 }
 
 let flashT = 0;
 function flash(msg) {
-  const el = $('status'); const prev = el.innerHTML;
-  el.innerHTML = `<b>${msg}</b>`; clearTimeout(flashT); flashT = setTimeout(() => { el.innerHTML = prev; }, 2200);
+  const el = $('status');
+  el.innerHTML = `<b>${msg}</b>`; clearTimeout(flashT); flashT = setTimeout(() => status(last.res), 2600);
 }
 
 // ---------------- interaction ----------------
 let drag = null;
 stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture(e.pointerId); stage.classList.add('dragging'); stage.focus();
-  drag = { x: e.clientX, y: e.clientY, st: { ...S }, lines: S.snap ? linesAround(S, 0.6) : null };
+  drag = { x: e.clientX, y: e.clientY, st: { ...S }, moved: false, target: e.target, lines: S.snap ? linesAround(S, 0.6) : null };
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) return;
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+  drag.moved = true;
   let dx = (e.clientX - drag.x) / viewFit.v, dy = (e.clientY - drag.y) / viewFit.v;
   if (drag.lines) {
     const m = maskOf(drag.st), thr = 8 / viewFit.v;
@@ -254,7 +446,15 @@ stage.addEventListener('pointermove', e => {
   }
   setState(shifted(drag.st, dx, dy), { hash: false });
 });
-const endDrag = () => { if (drag) { drag = null; stage.classList.remove('dragging'); writeHash(); } };
+const endDrag = () => {
+  if (!drag) return;
+  const d = drag; drag = null; stage.classList.remove('dragging');
+  if (!d.moved && pick) {
+    const sid = d.target && d.target.getAttribute && d.target.getAttribute('data-sid');
+    if (sid) togglePick(sid);
+  }
+  if (d.moved) writeHash();
+};
 stage.addEventListener('pointerup', endDrag);
 stage.addEventListener('pointercancel', endDrag);
 
@@ -272,6 +472,7 @@ stage.addEventListener('wheel', e => {
 }, { passive: false });
 
 stage.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { exitPick(); return; }
   const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (!k) return;
   e.preventDefault();
@@ -283,8 +484,7 @@ new ResizeObserver(() => render()).observe(stage);
 
 // ---------------- state in the URL ----------------
 function writeHash() {
-  const keys = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'style'];
-  const q = keys.map(k => `${k}=${typeof S[k] === 'number' ? +S[k].toFixed(4) : S[k]}`).join('&');
+  const q = NUM_KEYS.filter(k => !((k === 'sx' || k === 'sy') && S[k] === 1)).map(k => `${k}=${+S[k].toFixed(5)}`).join('&');
   history.replaceState(null, '', '#' + q + (S.ghost ? '' : '&ghost=0') + (S.snap ? '' : '&snap=0'));
 }
 function readHash() {
@@ -292,11 +492,12 @@ function readHash() {
   for (const part of location.hash.replace(/^#/, '').split('&')) {
     const [k, v] = part.split('=');
     if (!k || v === undefined) continue;
-    if (k === 'style') { if (STYLES[v]) o.style = v; }
-    else if (k === 'ghost' || k === 'snap') o[k] = v !== '0';
-    else if (['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy'].includes(k) && isFinite(+v)) o[k] = +v;
+    if (k === 'ghost' || k === 'snap') o[k] = v !== '0';
+    else if (NUM_KEYS.includes(k) && isFinite(+v)) o[k] = +v;
   }
   if (o.n && !PATTERNS[o.n - 1]) delete o.n;
+  if ('gap' in o) o.gap = Math.round(o.gap);
+  for (const k of ['sx', 'sy']) if (k in o) o[k] = clamp(o[k], 1 - MAX_STRETCH, 1 + MAX_STRETCH);
   return o;
 }
 
@@ -308,11 +509,15 @@ window.PatternStudio = {
   get: () => ({ ...S }),
   set: patch => setState(patch),
   svg: () => {
-    const { st, res } = last; const sty = STYLES[S.style];
-    return `<svg xmlns="${NS}" width="${st.W}" height="${st.H}" viewBox="0 0 ${st.W} ${st.H}"><rect width="100%" height="100%" fill="${sty.bg}"/>` +
-      res.segments.map(s => `<path d="${s.d}" fill="${sty.fill}"/>`).join('') + '</svg>';
+    const { st, res } = last;
+    return `<svg xmlns="${NS}" width="${st.W}" height="${st.H}" viewBox="0 0 ${st.W} ${st.H}"><rect width="100%" height="100%" fill="${LOOK.bg}"/>` +
+      res.segments.map(s => `<path d="${s.d}" fill="${LOOK.fill}"/>`).join('') + '</svg>';
   },
-  alignEdges, fitHeight: () => fitAxis('y'), fitWidth: () => fitAxis('x'),
+  info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
+  alignEdges: () => alignEdges(), fitHeight: () => fitAxis('y'), fitWidth: () => fitAxis('x'),
+  stretchToEdges, rotations: () => allowedRotations(pattern()),
+  pickShapes: ids => { pick = { ids: ids.slice(0, 2) }; render(); }, fitShapes,
+  shapesInFrame: () => last.res.shapes.map(s => s.id),
 };
 
 syncControls();

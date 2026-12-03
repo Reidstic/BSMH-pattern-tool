@@ -16,69 +16,93 @@
         <p class="sub">BSMH Associate Brand <span class="ver" id="version"></span></p>
       </header>
 
-      <section class="group">
-        <h2>Pattern</h2>
-        <div class="patterns" id="patternList" role="radiogroup" aria-label="Foundational pattern"></div>
-        <p class="pattern-name" id="patternName"></p>
-      </section>
+      <nav class="tabs" role="tablist" aria-label="Steps">
+        <button role="tab" id="tab-pattern" aria-controls="pane-pattern" aria-selected="true">Pattern</button>
+        <button role="tab" id="tab-color" aria-controls="pane-color" aria-selected="false">Color</button>
+        <button role="tab" id="tab-photo" aria-controls="pane-photo" aria-selected="false">Photo</button>
+        <button role="tab" id="tab-text" aria-controls="pane-text" aria-selected="false">Text</button>
+        <button role="tab" id="tab-export" aria-controls="pane-export" aria-selected="false">Export</button>
+      </nav>
 
-      <section class="group">
-        <h2>Pattern zone</h2>
-        <label class="field">
-          <span>Preset</span>
-          <select id="preset"></select>
-        </label>
-        <div class="row2">
-          <label class="field"><span>Width (px)</span><input type="number" id="zoneW" min="50" max="20000" step="1"></label>
-          <label class="field"><span>Height (px)</span><input type="number" id="zoneH" min="50" max="20000" step="1"></label>
-        </div>
-      </section>
+      <div class="pane" id="pane-pattern" role="tabpanel" aria-labelledby="tab-pattern">
+        <section class="group">
+          <h2>Pattern</h2>
+          <div class="patterns" id="patternList" role="radiogroup" aria-label="Foundational pattern"></div>
+          <p class="pattern-name" id="patternName"></p>
+        </section>
 
-      <section class="group">
-        <h2>Gap</h2>
-        <div class="slider-row">
-          <input type="range" id="gapRange" min="0" max="80" step="0.5">
-          <input type="number" id="gapNum" min="0" max="1000" step="0.5" aria-label="Gap in pixels">
-          <span class="unit">px</span>
-        </div>
-        <p class="hint">Sets the space between shapes and the outer margin. Corners round to half the gap automatically.</p>
-      </section>
+        <section class="group">
+          <h2>Pattern zone</h2>
+          <label class="field">
+            <span>Preset</span>
+            <select id="preset"></select>
+          </label>
+          <div class="row2">
+            <label class="field"><span>Width (px)</span><input type="number" id="zoneW" min="50" max="20000" step="1"></label>
+            <label class="field"><span>Height (px)</span><input type="number" id="zoneH" min="50" max="20000" step="1"></label>
+          </div>
+        </section>
 
-      <section class="group">
-        <h2>Pattern size</h2>
-        <div class="slider-row">
-          <input type="range" id="sizeRange" min="40" max="400" step="1">
-          <input type="number" id="sizeNum" min="10" max="2000" step="1" aria-label="Pattern size in percent">
-          <span class="unit">%</span>
-        </div>
-        <p class="hint">Big, chunky crops read best. Scroll on the preview to resize.</p>
-      </section>
+        <section class="group">
+          <h2>Gap</h2>
+          <div class="slider-row">
+            <input type="range" id="gapRange" min="0" max="80" step="1">
+            <input type="number" id="gapNum" min="0" max="1000" step="1" aria-label="Gap in pixels">
+            <span class="unit">px</span>
+          </div>
+          <p class="hint" id="gapHint"></p>
+        </section>
 
-      <section class="group">
-        <h2>Rotation</h2>
-        <div class="chips" id="rotList" role="radiogroup" aria-label="Rotation"></div>
-      </section>
+        <section class="group">
+          <h2>Pattern size</h2>
+          <div class="slider-row">
+            <input type="range" id="sizeRange" min="40" max="400" step="1">
+            <input type="number" id="sizeNum" min="10" max="2000" step="1" aria-label="Pattern size in percent">
+            <span class="unit">%</span>
+          </div>
+          <p class="hint">100% is a chunky starting size for each pattern. Scroll on the preview to resize.</p>
+        </section>
 
-      <section class="group">
-        <h2>Position</h2>
-        <p class="hint">Drag the preview to move the pattern. Arrow keys nudge (Shift for bigger steps).</p>
-        <label class="check"><input type="checkbox" id="snap" checked> Snap pattern lines to the edges</label>
-        <div class="btns">
-          <button id="btnAlign" type="button" title="Move the pattern so lines meet the nearest edges">Align edges</button>
-          <button id="btnFitH" type="button" title="Adjust size slightly so lines meet both top and bottom">Fit top &amp; bottom</button>
-          <button id="btnFitW" type="button" title="Adjust size slightly so lines meet both left and right">Fit left &amp; right</button>
-          <button id="btnCenter" type="button">Reset position</button>
-        </div>
-      </section>
+        <section class="group">
+          <h2>Rotation</h2>
+          <div class="dial-wrap">
+            <svg class="dial" id="dial" viewBox="0 0 160 160" role="slider" tabindex="0" aria-label="Rotation" aria-valuemin="0" aria-valuemax="359"></svg>
+            <p class="hint" id="rotHint"></p>
+          </div>
+        </section>
 
-      <section class="group">
-        <h2>Preview</h2>
-        <div class="chips" id="styleList" role="radiogroup" aria-label="Preview style"></div>
-        <label class="check"><input type="checkbox" id="ghost" checked> Show the pattern beyond the zone</label>
-      </section>
+        <section class="group">
+          <h2>Position</h2>
+          <p class="hint">Drag the preview to move the pattern. Arrow keys nudge (Shift for bigger steps).</p>
+          <label class="check"><input type="checkbox" id="snap" checked> Snap pattern lines to the edges</label>
+          <div class="btns">
+            <button id="btnAlign" type="button" title="Nudge the pattern so the nearest lines or corners meet the edges">Align edges</button>
+            <button id="btnCenter" type="button" title="Centre the pattern's main shape in the zone">Center pattern</button>
+            <button id="btnFitH" type="button" title="Resize slightly so lines meet both top and bottom">Fit top &amp; bottom</button>
+            <button id="btnFitW" type="button" title="Resize slightly so lines meet both left and right">Fit left &amp; right</button>
+            <button id="btnShapes" type="button" title="Pick one or two shapes to fill the zone edge to edge">Fit to shapes…</button>
+            <button id="btnStretch" type="button" title="Stretch very slightly so lines meet all four edges">Stretch to all edges</button>
+          </div>
+          <label class="check"><input type="checkbox" id="ghost" checked> Show the pattern beyond the zone</label>
+        </section>
+      </div>
+
+      <div class="pane soon" id="pane-color" role="tabpanel" aria-labelledby="tab-color" hidden>
+        <h2>Color</h2><p>Coming next: apply brand colors to shapes, following the pattern color rules.</p>
+      </div>
+      <div class="pane soon" id="pane-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
+        <h2>Photo</h2><p>Coming soon: place photography inside shapes.</p>
+      </div>
+      <div class="pane soon" id="pane-text" role="tabpanel" aria-labelledby="tab-text" hidden>
+        <h2>Text</h2><p>Coming soon: text zones and headlines in BSMH Sans Headline ExtraBold.</p>
+      </div>
+      <div class="pane soon" id="pane-export" role="tabpanel" aria-labelledby="tab-export" hidden>
+        <h2>Export</h2><p>Coming soon: PNG, JPG, SVG and PDF exports.</p>
+      </div>
     </aside>
 
     <main class="stage-wrap">
+      <div class="banner" id="banner" hidden></div>
       <div class="stage" id="stage" tabindex="0" aria-label="Pattern preview. Drag to move, scroll to resize.">
         <svg id="view" xmlns="http://www.w3.org/2000/svg"></svg>
       </div>

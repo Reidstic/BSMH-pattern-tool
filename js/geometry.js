@@ -290,10 +290,33 @@ export function roundedPath(p, r, fmt = v => +v.toFixed(3)) {
 // (ox, oy) is the pattern-space point that sits at the centre of the zone.
 export function makeTransform(st) {
   const th = st.rotation * Math.PI / 180, c = Math.cos(th), s = Math.sin(th), k = st.scale;
+  const sx = st.stretchX || 1, sy = st.stretchY || 1;   // small stretch along the zone's own axes
   const cx = st.W / 2, cy = st.H / 2;
-  const fwd = (x, y) => { const X = (x - st.ox) * k, Y = (y - st.oy) * k; return [cx + c * X - s * Y, cy + s * X + c * Y]; };
-  const inv = (X, Y) => { const dx = (X - cx) / k, dy = (Y - cy) / k; return [st.ox + c * dx + s * dy, st.oy - s * dx + c * dy]; };
+  const fwd = (x, y) => { const X = (x - st.ox) * k, Y = (y - st.oy) * k; return [cx + (c * X - s * Y) * sx, cy + (s * X + c * Y) * sy]; };
+  const inv = (X, Y) => { const dx = (X - cx) / (k * sx), dy = (Y - cy) / (k * sy); return [st.ox + c * dx + s * dy, st.oy - s * dx + c * dy]; };
   return { fwd, inv };
+}
+
+// Smallest caliper width of a convex polygon.
+export function minWidth(p) {
+  let best = Infinity;
+  for (let i = 0; i < p.length; i++) {
+    const A = p[i], B = p[(i + 1) % p.length];
+    const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    if (L < 1e-9) continue;
+    const nx = -(B[1] - A[1]) / L, ny = (B[0] - A[0]) / L;
+    let m = 0;
+    for (const q of p) m = Math.max(m, Math.abs((q[0] - A[0]) * nx + (q[1] - A[1]) * ny));
+    best = Math.min(best, m);
+  }
+  return best;
+}
+
+// Rough "thickness" of a shape: 2 x area / perimeter (a circle gives its radius).
+export function thickness(p) {
+  let per = 0;
+  for (let i = 0; i < p.length; i++) { const A = p[i], B = p[(i + 1) % p.length]; per += Math.hypot(B[0] - A[0], B[1] - A[1]); }
+  return per > 0 ? 2 * Math.abs(signedArea(p)) / per : 0;
 }
 
 // Prepared pattern: concave shapes pre-split into convex parts.
@@ -303,13 +326,14 @@ export function preparePattern(pat) {
   const layers = pat.layers.map(L => {
     const shapes = L.polys.map(poly => {
       const p = cleanPoly(orient(poly));
-      return { poly: p, parts: convexParts(p), bb: bbox(p) };
+      const parts = convexParts(p);
+      return { poly: p, parts, bb: bbox(p), minW: Math.min(...parts.map(minWidth)), area: signedArea(p) };
     });
     const all = shapes.map(s => s.bb);
     const lb = [Math.min(...all.map(b => b[0])), Math.min(...all.map(b => b[1])), Math.max(...all.map(b => b[2])), Math.max(...all.map(b => b[3]))];
     return { ...L, shapes, lb };
   });
-  const out = { ...pat, layers };
+  const out = { ...pat, layers, minShapeWidth: Math.min(...layers.flatMap(L => L.shapes.map(s => s.minW))) };
   prepCache.set(pat, out);
   return out;
 }
@@ -351,7 +375,7 @@ export function placeShapes(st, region) {
           const poly = tp(sh.poly);
           const zb = bbox(poly);
           if (zb[2] < rx0 || zb[0] > rx1 || zb[3] < ry0 || zb[1] > ry1) return;
-          out.push({ id: `${li}.${i}.${j}.${si}`, poly, parts: sh.parts.length > 1 ? sh.parts.map(tp) : [poly] });
+          out.push({ id: `${li}.${i}.${j}.${si}`, poly, parts: sh.parts.length > 1 ? sh.parts.map(tp) : [poly], fullArea: Math.abs(signedArea(poly)) });
         });
       }
     }
@@ -375,6 +399,7 @@ export function buildPattern(st) {
     }
     if (!pieces.length) continue;
     const loops = mergePieces(pieces);
+    const whole = loops.length === 1 && Math.abs(signedArea(loops[0])) > s.fullArea * 0.999;
     loops.forEach((loop, k) => {
       const inner = h > 0 ? inset(loop, h) : loop;
       if (inner.length < 3 || signedArea(inner) < minArea) {
@@ -382,10 +407,21 @@ export function buildPattern(st) {
         if (signedArea(loop) > Math.max(1, h * h)) removed++;
         return;
       }
-      segments.push({ id: loops.length > 1 ? `${s.id}#${k}` : s.id, clip: loop, poly: inner, d: roundedPath(inner, h) });
+      segments.push({ id: loops.length > 1 ? `${s.id}#${k}` : s.id, shapeId: s.id, whole, clip: loop, poly: inner, d: roundedPath(inner, h), thick: thickness(inner) });
     });
   }
-  return { segments, shapes, mask, removed };
+  // Tiny pieces: much thinner than a typical whole shape in this crop.
+  const ref = segments.filter(s => s.whole).map(s => s.thick).sort((a, b) => a - b);
+  const all = segments.map(s => s.thick).sort((a, b) => a - b);
+  const pool = ref.length >= 3 ? ref : all;
+  const median = pool.length ? pool[Math.floor(pool.length / 2)] : 0;
+  let tiny = 0;
+  for (const s of segments) { s.tiny = !s.whole && s.thick < median * 0.3; if (s.tiny) tiny++; }
+  // Gap guidance: gaps should take up no more than half of the smallest shape's width.
+  const pat = preparePattern(st.pattern);
+  const k = st.scale * Math.min(st.stretchX || 1, st.stretchY || 1);
+  const maxGap = Math.floor(pat.minShapeWidth * k * 0.5);
+  return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap };
 }
 
 // Horizontal / vertical pattern lines (zone coordinates) – used for edge snapping.
@@ -411,9 +447,13 @@ export function axisLines(st, region) {
 
 // Rotations allowed for a pattern: multiples of 90° plus angles that make
 // one of the pattern's own line directions horizontal or vertical.
+// Rotations that give the same pattern (because the pattern is symmetric)
+// are left out: e.g. a pattern that looks the same upside down only offers
+// angles below 180°.
 export function allowedRotations(pat) {
+  const sym = pat.symmetry || 360;
   const set = new Set();
-  const add = v => set.add(((Math.round(v * 1000) / 1000) % 360 + 360) % 360);
+  const add = v => set.add(((Math.round(v * 1000) / 1000) % sym + sym) % sym);
   for (let k = 0; k < 4; k++) add(k * 90);
   for (const a of pat.lineAngles) for (let k = 0; k < 4; k++) add(-a + k * 90);
   return [...set].sort((a, b) => a - b);
