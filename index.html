@@ -11,25 +11,26 @@
 <body>
   <div class="app">
     <aside class="panel">
-      <header class="brand">
-        <div class="brand-top">
+      <div class="panel-head">
+        <header class="brand">
           <h1>Pattern Studio</h1>
+          <p class="sub">BSMH Associate Brand <span class="ver" id="version"></span></p>
           <div class="toolbar" role="toolbar" aria-label="History and help">
             <button type="button" class="tb" id="btnUndo" title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M7 5L3 9l4 4"/><path d="M3 9h9a5 5 0 0 1 0 10h-2"/></svg></button>
             <button type="button" class="tb" id="btnRedo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="M13 5l4 4-4 4"/><path d="M17 9H8a5 5 0 0 0 0 10h2"/></svg></button>
+            <span class="tb-sep" aria-hidden="true"></span>
             <button type="button" class="tb" id="btnKeys" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg viewBox="0 0 20 20"><rect x="2" y="5" width="16" height="10" rx="2"/><path d="M5 8h1M8 8h1M11 8h1M14 8h1M6 12h8"/></svg></button>
           </div>
-        </div>
-        <p class="sub">BSMH Associate Brand <span class="ver" id="version"></span></p>
-      </header>
+        </header>
 
-      <nav class="tabs" role="tablist" aria-label="Steps">
-        <button role="tab" id="tab-pattern" aria-controls="pane-pattern" aria-selected="true">Pattern</button>
-        <button role="tab" id="tab-color" aria-controls="pane-color" aria-selected="false">Color</button>
-        <button role="tab" id="tab-photo" aria-controls="pane-photo" aria-selected="false">Photo</button>
-        <button role="tab" id="tab-text" aria-controls="pane-text" aria-selected="false">Text</button>
-        <button role="tab" id="tab-export" aria-controls="pane-export" aria-selected="false">Export</button>
-      </nav>
+        <nav class="tabs" role="tablist" aria-label="Steps">
+          <button role="tab" id="tab-pattern" aria-controls="pane-pattern" aria-selected="true">Pattern</button>
+          <button role="tab" id="tab-color" aria-controls="pane-color" aria-selected="false">Color</button>
+          <button role="tab" id="tab-photo" aria-controls="pane-photo" aria-selected="false">Photo</button>
+          <button role="tab" id="tab-text" aria-controls="pane-text" aria-selected="false">Text</button>
+          <button role="tab" id="tab-export" aria-controls="pane-export" aria-selected="false">Export</button>
+        </nav>
+      </div>
 
       <div class="pane" id="pane-pattern" role="tabpanel" aria-labelledby="tab-pattern">
         <section class="group">

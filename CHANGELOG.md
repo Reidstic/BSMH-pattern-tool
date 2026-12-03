@@ -2,6 +2,17 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
+## [0.4.1] – 2026-12-03
+
+### Changed
+- The header (title, version, undo/redo, shortcuts and tabs) stays at the top while the panel scrolls.
+- Undo, redo and the shortcuts button now sit below the version.
+- Pattern swatches are simpler: a few large shapes, lined up with the swatch edges, so there are no small pieces around the edges.
+- The shortcut guide is laid out in two even columns, so the section headings line up.
+
+### Fixed
+- The swatch outline (hover and selected) could look thicker along the top edge, notably in Safari. The outline is now drawn outside the swatch artwork so it's even on all sides.
+
 ## [0.4.0] – 2026-12-03
 
 ### Added

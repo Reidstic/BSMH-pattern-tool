@@ -59,11 +59,24 @@ TABS.forEach((t, i) => { t.onclick = () => selectTab(i); });
 // ---------------- pattern list ----------------
 $('version').textContent = 'v' + VERSION;
 
+// Swatches: a few big shapes, lined up with the swatch edges. Try a range of
+// sizes and keep the crop with the fewest tiny bits at the edges.
 function thumbSVG(pat) {
-  const st = { pattern: pat, W: 120, H: 120, gap: 3, scale: BASE[pat.num] * 0.2, rotation: 0, ox: pat.anchor[0], oy: pat.anchor[1] };
-  const r = buildPattern(st);
-  return `<svg viewBox="0 0 120 120" xmlns="${NS}"><rect width="120" height="120" fill="${LOOK.bg}"/>${r.segments.map(s => `<path d="${s.d}" fill="#fff"/>`).join('')}</svg>`;
+  let best = null;
+  for (let size = 140; size <= 260; size += 5) {
+    let st = { n: pat.num, W: 120, H: 120, gap: 4, size, rotation: 0, ox: pat.anchor[0], oy: pat.anchor[1], sx: 1, sy: 1 };
+    const f = fitAxisPatch(st, 'y', { centered: true, range: [0.95, 1.05] });
+    if (f) st = { ...st, ...f };
+    const m = maskOf(st), L = linesAround(st, 0.1);
+    const dx = bestSnap(snapX(L), [m[0], m[2]], 0);
+    if (dx !== null && Math.abs(dx) < 15) st = { ...st, ...shifted(st, dx, 0) };
+    const r = buildPattern(engineState(st));
+    const score = r.tiny * 10 + r.removed * 3 + Math.abs(size - 190) / 50;
+    if (!best || score < best.score) best = { score, r };
+  }
+  return `<svg viewBox="0 0 120 120" xmlns="${NS}"><rect width="120" height="120" fill="${LOOK.bg}"/>${best.r.segments.map(s => `<path d="${s.d}" fill="#fff"/>`).join('')}</svg>`;
 }
+function buildPatternList() {
 PATTERNS.forEach(p => {
   const b = document.createElement('button');
   b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.n = p.num;
@@ -77,6 +90,7 @@ PATTERNS.forEach(p => {
   };
   $('patternList').appendChild(b);
 });
+}
 
 // ---------------- zone ----------------
 PRESETS.forEach(([name, w, h], i) => {
@@ -583,8 +597,8 @@ const SHORTCUTS = [
     [kb('G'), 'Show pattern beyond the zone on/off'],
   ]],
 ];
-$('keysBody').innerHTML = SHORTCUTS.map(([h, rows]) =>
-  `<section><h3>${h}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>`).join('');
+const keySection = ([h, rows]) => `<section><h3>${h}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>`;
+$('keysBody').innerHTML = `<div class="col">${SHORTCUTS.slice(0, 2).map(keySection).join('')}</div><div class="col">${SHORTCUTS.slice(2).map(keySection).join('')}</div>`;
 const keysDialog = $('keysDialog');
 const openKeys = () => { if (!keysDialog.open) keysDialog.showModal(); };
 $('btnKeys').onclick = openKeys;
@@ -687,6 +701,7 @@ window.PatternStudio = {
   shapesInFrame: () => last.res.shapes.map(s => s.id),
 };
 
+buildPatternList();
 syncControls();
 if (!HAD_HASH) autoFit();
 render();
