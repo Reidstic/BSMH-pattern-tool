@@ -2,6 +2,14 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
+## [0.4.2] – 2026-12-03
+
+### Changed
+- **Align nearest edges** can now resize slightly (up to about 15%) when that gets more edges to line up. It works from the lines already nearest each edge, so the crop keeps its look, and it never stretches. It usually gets three edges. All four only happens when the pattern's proportions allow it.
+
+### Fixed
+- **Shift + drag:** the direction locks once you've moved a few pixels and stays locked until you let go of Shift.
+
 ## [0.4.1] – 2026-12-03
 
 ### Changed

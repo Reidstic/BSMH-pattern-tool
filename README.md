@@ -28,7 +28,7 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
   - **Direction pad:** the four arrows move the pattern so the line or corner nearest that edge lines up with it. The centre button centres the pattern's main shape.
   - **Fit top & bottom** and **Fit left & right** resize slightly so the lines nearest those two edges meet them.
   - **Fit to shapes** fills the zone with one or two shapes you click.
-  - **Align nearest edges** moves the pattern (no resizing) so the closest line meets an edge on each axis.
+  - **Align nearest edges** lines up as many edges as it can from the nearest lines, moving and, if that helps, resizing slightly (never stretching).
 - The status bar shows which edges (T B L R) line up with the pattern, and warns about tiny edge pieces (outlined in orange on the preview) and oversized gaps.
 - The page URL stores the current settings, so a link reopens the same crop.
 

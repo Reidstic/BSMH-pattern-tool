@@ -165,7 +165,7 @@ function setRotation(a) {
 $('ghost').onchange = e => setState({ ghost: e.target.checked });
 $('snap').onchange = e => setState({ snap: e.target.checked });
 $('btnCenter').onclick = () => { setState({ ox: pattern().anchor[0], oy: pattern().anchor[1] }); alignEdges(true, 0.03); };
-$('btnAlign').onclick = () => alignEdges();
+$('btnAlign').onclick = () => alignBest();
 $('btnFitH').onclick = () => fitNearest('y');
 $('btnFitW').onclick = () => fitNearest('x');
 $('btnShapes').onclick = () => (pick ? exitPick() : enterPick());
@@ -224,9 +224,9 @@ function render() {
   banner();
 }
 
-function edgeState() {
-  const m = maskOf(S);
-  const L = linesAround(S, 0.15);
+function edgeState(st = S) {
+  const m = maskOf(st);
+  const L = linesAround(st, 0.15);
   const near = (arr, v) => arr.some(x => Math.abs(x - v) < 0.01);
   const X = snapX(L), Y = snapY(L);
   return { T: near(Y, m[1]), B: near(Y, m[3]), L: near(X, m[0]), R: near(X, m[2]) };
@@ -449,17 +449,60 @@ function stretchToEdges() {
 }
 
 // Fit buttons: resize slightly so the lines nearest the two edges meet them.
-function fitNearest(axis) {
-  if (isStretched()) setState({ sx: 1, sy: 1 });
-  const m = maskOf(S), L = linesAround(S, 0.25);
+function fitNearestPatch(st, axis, range = [0.7, 1.45]) {
+  const m = maskOf(st), L = linesAround(st, 0.25);
   const lo = axis === 'y' ? m[1] : m[0], hi = axis === 'y' ? m[3] : m[2];
   const pr = nearestPair(axis === 'y' ? snapY(L) : snapX(L), lo, hi);
   const ratio = pr ? (hi - lo) / (pr.b - pr.a) : 0;
-  if (!pr || ratio < 0.7 || ratio > 1.45) { flash('No nearby fit at this size — try resizing first.'); return; }
-  const c = axis === 'y' ? S.H / 2 : S.W / 2;
+  if (!pr || ratio < range[0] || ratio > range[1]) return null;
+  const c = axis === 'y' ? st.H / 2 : st.W / 2;
   const d = lo - (c + (pr.a - c) * ratio);
-  const size = S.size * ratio;
-  setState({ size, ...shifted({ ...S, size }, axis === 'x' ? d : 0, axis === 'y' ? d : 0) });
+  const size = st.size * ratio;
+  return { size, ...shifted({ ...st, size }, axis === 'x' ? d : 0, axis === 'y' ? d : 0) };
+}
+function fitNearest(axis) {
+  if (isStretched()) setState({ sx: 1, sy: 1 });
+  const p = fitNearestPatch(S, axis);
+  if (!p) { flash('No nearby fit at this size — try resizing first.'); return; }
+  setState(p);
+}
+
+// Move (no resize) so the nearest line meets an edge on one axis.
+function nudgePatch(st, axis) {
+  const m = maskOf(st), L = linesAround(st, 0.1);
+  const d = axis === 'y' ? bestSnap(snapY(L), [m[1], m[3]], 0) : bestSnap(snapX(L), [m[0], m[2]], 0);
+  if (d === null || Math.abs(d) > (axis === 'y' ? st.H : st.W) * 0.08) return null;
+  return shifted(st, axis === 'x' ? d : 0, axis === 'y' ? d : 0);
+}
+
+// Align nearest edges: line up as many edges as possible while keeping the
+// crop's look. Tries (a) just moving, (b) fitting top & bottom and then
+// moving sideways, (c) fitting left & right and then moving up/down; keeps
+// whichever lines up the most edges with the least change in size.
+function alignBest() {
+  if (isStretched()) setState({ sx: 1, sy: 1 });
+  const base = { ...S, sx: 1, sy: 1 };
+  const cands = [];
+  const add = (st, why) => {
+    const e = edgeState(st);
+    cands.push({ st, why, edges: e.T + e.B + e.L + e.R, change: Math.abs(Math.log(st.size / base.size)) });
+  };
+  let a = { ...base };
+  for (const ax of ['y', 'x']) { const p = nudgePatch(a, ax); if (p) a = { ...a, ...p }; }
+  add(a, 'move');
+  for (const [first, second] of [['y', 'x'], ['x', 'y']]) {
+    const f = fitNearestPatch(base, first, [0.85, 1.18]);
+    if (!f) continue;
+    let st = { ...base, ...f };
+    const n = nudgePatch(st, second); if (n) st = { ...st, ...n };
+    add(st, first);
+  }
+  cands.sort((p, q) => q.edges - p.edges || p.change - q.change);
+  const best = cands[0];
+  if (!best || best.edges === 0) { flash('Nothing close enough to align — drag nearer an edge first.'); return; }
+  const { ox, oy, size } = best.st;
+  setState({ ox, oy, size });
+  if (best.edges < 4 && best.why !== 'move') flash(`Lined up ${best.edges} edges — the pattern doesn't fit all four at this size.`);
 }
 
 // Start each pattern from a clean crop centred on its main shape: try fitting
@@ -519,9 +562,14 @@ stage.addEventListener('pointermove', e => {
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
   drag.moved = true;
   let dx = (e.clientX - drag.x) / viewFit.v, dy = (e.clientY - drag.y) / viewFit.v;
+  if (!e.shiftKey) drag.lock = null;
+  else if (drag.lock == null && Math.hypot(dx, dy) * viewFit.v > 6) {
+    // like Adobe apps: Shift locks the move to 0°, 45° or 90°. The direction
+    // is chosen once and kept until Shift is released.
+    drag.lock = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+  }
   if (e.shiftKey) {
-    // like Adobe apps: hold Shift to lock the move to 0°, 45° or 90°
-    const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    const ang = drag.lock ?? Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
     const len = dx * Math.cos(ang) + dy * Math.sin(ang);
     dx = len * Math.cos(ang); dy = len * Math.sin(ang);
     if (Math.abs(dx) < 1e-9) dx = 0; if (Math.abs(dy) < 1e-9) dy = 0;
@@ -652,7 +700,7 @@ document.addEventListener('keydown', e => {
     '[': () => setState({ gap: clamp(S.gap - (e.shiftKey ? 5 : 1), 0, 1000) }),
     '{': () => setState({ gap: clamp(S.gap - 5, 0, 1000) }),
     c: () => $('btnCenter').click(),
-    a: () => alignEdges(),
+    a: () => alignBest(),
     f: () => fitNearest(e.shiftKey ? 'x' : 'y'),
     s: () => (pick ? exitPick() : enterPick()),
     n: () => { setState({ snap: !S.snap }); flash(`Snap while dragging ${S.snap ? 'on' : 'off'}`); },
@@ -695,7 +743,7 @@ window.PatternStudio = {
       res.segments.map(s => `<path d="${s.d}" fill="${LOOK.fill}"/>`).join('') + '</svg>';
   },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
-  alignEdges: () => alignEdges(), alignEdge, undo, redo, history: () => ({ steps: hist.list.length, at: hist.i }), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
+  alignEdges: () => alignBest(), alignEdge, undo, redo, history: () => ({ steps: hist.list.length, at: hist.i }), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
   stretchToEdges, rotations: () => allowedRotations(pattern()),
   pickShapes: ids => { pick = { ids: ids.slice(0, 2) }; render(); }, fitShapes,
   shapesInFrame: () => last.res.shapes.map(s => s.id),
