@@ -21,7 +21,7 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 
 - **Pattern:** choose one of the seven foundational patterns.
 - **Pattern zone:** the final size of the area the pattern fills, in pixels. For print, use pixel dimensions at the output resolution (for example 2550 × 3300 for letter at 300 dpi).
-- **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. The gap is capped at 8% of a typical shape's size (`GAP_RATIO` in `js/geometry.js`), so it scales with the pattern and the zone. The value you set is remembered and applied whenever the pattern is big enough.
+- **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. Limits scale with the zone's short edge: 6–40px at 1080px (`GAP_MIN_1080` / `GAP_MAX_1080` in `js/geometry.js`). The gap is never more than half the smallest shape's width. The value you set is remembered and used whenever it fits.
 - **Pattern size:** 100% is the size each pattern starts at in an HD zone, and it scales with the zone's short edge. Scroll on the preview to resize around the cursor.
 - **Rotation:** a dial that snaps to the allowed angles. Those are multiples of 90°, plus the angles that line up with the pattern's own lines. Angles that would look identical because the pattern is symmetric are left out.
 - **Alignment:** drag the preview. Pattern lines and corners snap onto the crop edges as you drag (hold Shift to lock the direction instead).

@@ -1,6 +1,6 @@
 import { PATTERNS } from './patterns.js';
 import { VERSION } from './version.js';
-import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimit } from './geometry.js';
+import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimits } from './geometry.js';
 
 // Pattern size 100% = the size the tool starts each pattern at in an
 // HD (1920 x 1080) zone: centred, with lines on the top and bottom edges.
@@ -37,9 +37,10 @@ const NS = 'http://www.w3.org/2000/svg';
 const pattern = () => PATTERNS[S.n - 1];
 const scaleOf = st => BASE[st.n] * (st.size / 100) * Math.min(st.W, st.H) / 1080;
 // The gap you set is kept, but the gap used is capped at what suits the
-// current pattern size (see gapLimit), so a small pattern can't be swamped.
+// current pattern size (see gapLimits), so a small pattern can't be swamped.
 const rawEngine = st => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy, stretchX: st.sx, stretchY: st.sy });
-const gapOf = (st = S) => Math.min(st.gap, gapLimit(rawEngine(st)));
+const limitsOf = (st = S) => gapLimits(rawEngine(st));
+const gapOf = (st = S) => { const L = limitsOf(st); return clamp(st.gap, L.min, L.max); };
 const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st) });
 const isStretched = (st = S) => Math.abs(st.sx - 1) > 1e-6 || Math.abs(st.sy - 1) > 1e-6;
 
@@ -112,7 +113,11 @@ $('zoneH').onchange = e => setState({ H: clamp(Math.round(+e.target.value || S.H
 
 // ---------------- gap & size ----------------
 $('gapRange').oninput = e => setState({ gap: Math.round(+e.target.value) });
-$('gapNum').onchange = e => setState({ gap: clamp(Math.round(+e.target.value || 1), 1, 1000) });
+$('gapNum').onchange = e => {
+  const L = limitsOf(), v = Math.round(+e.target.value || L.min);
+  if (v < L.min || v > L.max) flash(`Gaps between ${L.min} and ${L.max}px work at this size.`);
+  setState({ gap: clamp(v, L.min, L.max) });
+};
 $('sizeRange').oninput = e => setState({ size: +e.target.value });
 $('sizeNum').onchange = e => setState({ size: clamp(+e.target.value || 100, 10, 2000) });
 
@@ -185,8 +190,8 @@ function syncControls() {
   const pi = PRESETS.findIndex(([, w, h]) => w === S.W && h === S.H);
   $('preset').value = pi >= 0 ? pi : 'custom';
   $('zoneW').value = S.W; $('zoneH').value = S.H;
-  const maxG = gapLimit(rawEngine(S));
-  $('gapRange').max = maxG; $('gapRange').value = gapOf(); $('gapNum').value = gapOf();
+  const lim = limitsOf();
+  $('gapRange').min = lim.min; $('gapRange').max = lim.max; $('gapRange').value = gapOf(); $('gapNum').value = gapOf();
   $('sizeRange').value = clamp(S.size, 40, 400); $('sizeNum').value = Math.round(S.size);
   $('btnShapes').classList.toggle('active', !!pick && pick.mode === 'fit');
   $('btnCenterShape').classList.toggle('active', !!pick && pick.mode === 'center');
@@ -233,7 +238,7 @@ function render() {
   hoverId = null; drawHover(lastHover);
   stage.classList.toggle('picking', !!pick);
   status(res);
-  gapHint(res);
+  gapHint();
   banner();
 }
 
@@ -256,13 +261,13 @@ function status(res) {
     `<span>${S.W} × ${S.H} px · gap ${gapOf()}px · corner radius ${+(gapOf() / 2).toFixed(1)}px</span>`;
 }
 
-function gapHint(res) {
-  const el = $('gapHint');
-  const capped = S.gap > res.maxGap;
+function gapHint() {
+  const el = $('gapHint'), lim = limitsOf(), g = gapOf();
+  const capped = g !== S.gap;
   el.className = 'hint' + (capped ? ' warn' : '');
   el.textContent = capped
-    ? `Capped at ${res.maxGap}px for this pattern size (you set ${S.gap}px). Make the pattern bigger and the gap grows back, up to ${S.gap}px.`
-    : `Space between shapes and the outer margin; corners round to half the gap. Up to ${res.maxGap}px at this pattern size — bigger patterns (and bigger zones) allow wider gaps.`;
+    ? `Using ${g}px: this zone and pattern size allow ${lim.min}–${lim.max}px (you set ${S.gap}px). It returns to ${S.gap}px when that fits again.`
+    : `Space between shapes and the outer margin; corners round to half the gap. ${lim.min}–${lim.max}px at this zone size.`;
 }
 
 function banner() {
@@ -737,10 +742,10 @@ document.addEventListener('keydown', e => {
     '+': () => setState({ size: clamp(S.size * (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
     '-': () => setState({ size: clamp(S.size / (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
     '_': () => setState({ size: clamp(S.size / 1.01, 10, 2000) }),
-    ']': () => setState({ gap: clamp(gapOf() + (e.shiftKey ? 5 : 1), 1, gapLimit(rawEngine(S))) }),
-    '}': () => setState({ gap: clamp(gapOf() + 5, 1, gapLimit(rawEngine(S))) }),
-    '[': () => setState({ gap: clamp(gapOf() - (e.shiftKey ? 5 : 1), 1, 1000) }),
-    '{': () => setState({ gap: clamp(gapOf() - 5, 1, 1000) }),
+    ']': () => setState({ gap: clamp(gapOf() + (e.shiftKey ? 5 : 1), limitsOf().min, limitsOf().max) }),
+    '}': () => setState({ gap: clamp(gapOf() + 5, limitsOf().min, limitsOf().max) }),
+    '[': () => setState({ gap: clamp(gapOf() - (e.shiftKey ? 5 : 1), limitsOf().min, limitsOf().max) }),
+    '{': () => setState({ gap: clamp(gapOf() - 5, limitsOf().min, limitsOf().max) }),
     c: () => (e.shiftKey ? $('btnCenterShape').click() : $('btnCenter').click()),
     a: () => alignBest(),
     f: () => fitNearest(e.shiftKey ? 'x' : 'y'),

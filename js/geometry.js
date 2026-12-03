@@ -514,15 +514,21 @@ export function buildPattern(st) {
   return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap };
 }
 
-// Largest gap that keeps the look, in zone px. The gap may be at most 8% of
-// a typical shape's size (and never more than half the smallest shape's
-// width). It grows with the pattern, so big zones (print) allow big gaps.
-export const GAP_RATIO = 0.08;
-export function gapLimit(st) {
+// Gap limits, in zone px. They scale with the zone's short edge: a 1080px
+// short edge allows 6–40px. The gap is also never more than half the width
+// of the pattern's smallest shape, so shapes can't be swallowed when the
+// pattern is small (that cap never goes below the minimum).
+export const GAP_MIN_1080 = 6, GAP_MAX_1080 = 40;
+export function gapLimits(st) {
+  const s = Math.min(st.W, st.H) / 1080;
+  const min = Math.max(1, Math.round(GAP_MIN_1080 * s));
   const pat = preparePattern(st.pattern);
   const k = st.scale * Math.min(st.stretchX || 1, st.stretchY || 1);
-  return Math.max(1, Math.floor(Math.min(pat.refSize * GAP_RATIO, pat.minShapeWidth * 0.5) * k));
+  const shapeCap = Math.floor(pat.minShapeWidth * 0.5 * k);
+  const max = Math.max(min, Math.min(Math.round(GAP_MAX_1080 * s), shapeCap));
+  return { min, max };
 }
+export const gapLimit = st => gapLimits(st).max;
 
 // Horizontal / vertical pattern lines (zone coordinates) – used for edge snapping.
 export function axisLines(st, region) {

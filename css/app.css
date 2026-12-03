@@ -74,7 +74,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .stage:focus-vi
 .stage.dragging { cursor: grabbing; }
 .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
-.status { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 10px 18px; font-size: 12px; color: var(--gray100); border-top: 1px solid var(--line); background: #fff; }
+.status { display: flex; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; height: 44px; flex: none; box-sizing: border-box; gap: 14px; align-items: center; padding: 0 18px; font-size: 12px; color: var(--gray100); border-top: 1px solid var(--line); background: #fff; }
 .status .edges { display: inline-flex; gap: 4px; }
 .status .edge { padding: 2px 7px; border-radius: 4px; background: var(--gray300); color: var(--gray100); font-weight: 700; }
 .status .edge.on { background: var(--green); color: #fff; }
@@ -123,7 +123,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .stage:focus-vi
 .banner button:disabled { opacity: .45; cursor: default; }
 .banner[hidden] { display: none; }
 
-.status .warn { color: #8A3D00; background: var(--orange300); border: 1px solid var(--orange200); border-radius: 4px; padding: 2px 7px; }
+.status .warn { color: #8A3D00; background: var(--orange300); box-shadow: 0 0 0 1px var(--orange200) inset; border-radius: 4px; padding: 2px 7px; }
 .hint.warn { color: #9A4A00; }
 
 /* ---- v0.3: alignment pad ---- */

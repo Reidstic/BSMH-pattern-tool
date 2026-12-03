@@ -17,6 +17,16 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.1.13] – 2026-12-03
+
+### Changed
+- **Gap limits scale with the zone:** 6–40px for a 1080px short edge, in proportion for other sizes. For example, 5000 × 5000 allows 28–185px and 1200 × 400 allows 2–15px. The gap is also never more than half the width of the pattern's smallest shape. This replaces the 8%-of-shape-size rule from 0.1.12.
+  - The slider runs from the minimum to the maximum. Typing a value outside the range explains the limits.
+  - The gap you set is still remembered and applied whenever it fits.
+
+### Fixed
+- The status bar has a fixed height, so warnings appearing no longer resize the design area.
+
 ## [0.1.12] – 2026-12-03
 
 ### Changed
