@@ -1,6 +1,6 @@
 import { PATTERNS } from './patterns.js';
 import { VERSION } from './version.js';
-import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform } from './geometry.js';
+import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimit } from './geometry.js';
 
 // Pattern size 100% = the size the tool starts each pattern at in an
 // HD (1920 x 1080) zone: centred, with lines on the top and bottom edges.
@@ -36,7 +36,11 @@ const NS = 'http://www.w3.org/2000/svg';
 
 const pattern = () => PATTERNS[S.n - 1];
 const scaleOf = st => BASE[st.n] * (st.size / 100) * Math.min(st.W, st.H) / 1080;
-const engineState = (st = S) => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy, stretchX: st.sx, stretchY: st.sy });
+// The gap you set is kept, but the gap used is capped at what suits the
+// current pattern size (see gapLimit), so a small pattern can't be swamped.
+const rawEngine = st => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy, stretchX: st.sx, stretchY: st.sy });
+const gapOf = (st = S) => Math.min(st.gap, gapLimit(rawEngine(st)));
+const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st) });
 const isStretched = (st = S) => Math.abs(st.sx - 1) > 1e-6 || Math.abs(st.sy - 1) > 1e-6;
 
 let viewFit = { v: 1, x0: 0, y0: 0 };
@@ -108,7 +112,7 @@ $('zoneH').onchange = e => setState({ H: clamp(Math.round(+e.target.value || S.H
 
 // ---------------- gap & size ----------------
 $('gapRange').oninput = e => setState({ gap: Math.round(+e.target.value) });
-$('gapNum').onchange = e => setState({ gap: clamp(Math.round(+e.target.value || 0), 0, 1000) });
+$('gapNum').onchange = e => setState({ gap: clamp(Math.round(+e.target.value || 1), 1, 1000) });
 $('sizeRange').oninput = e => setState({ size: +e.target.value });
 $('sizeNum').onchange = e => setState({ size: clamp(+e.target.value || 100, 10, 2000) });
 
@@ -181,7 +185,8 @@ function syncControls() {
   const pi = PRESETS.findIndex(([, w, h]) => w === S.W && h === S.H);
   $('preset').value = pi >= 0 ? pi : 'custom';
   $('zoneW').value = S.W; $('zoneH').value = S.H;
-  $('gapRange').value = Math.min(S.gap, 80); $('gapNum').value = S.gap;
+  const maxG = gapLimit(rawEngine(S));
+  $('gapRange').max = maxG; $('gapRange').value = gapOf(); $('gapNum').value = gapOf();
   $('sizeRange').value = clamp(S.size, 40, 400); $('sizeNum').value = Math.round(S.size);
   $('btnShapes').classList.toggle('active', !!pick && pick.mode === 'fit');
   $('btnCenterShape').classList.toggle('active', !!pick && pick.mode === 'center');
@@ -246,18 +251,18 @@ function status(res) {
   $('status').innerHTML =
     `<span><b>${res.segments.length}</b> shapes</span>` +
     (res.tiny ? `<span class="warn" title="Outlined in orange on the preview. Try moving or resizing the pattern so the edges land on lines.">⚠ ${res.tiny} tiny shape${res.tiny > 1 ? 's' : ''} at the edges</span>` : '') +
-    (res.gapTooBig ? `<span class="warn" title="Gaps should be no more than half the width of the smallest shapes.">⚠ Gap is too large for this pattern size (max ${res.maxGap}px)</span>` : '') +
     (res.removed ? `<span><b>${res.removed}</b> sliver${res.removed > 1 ? 's' : ''} removed</span>` : '') +
     `<span class="edges">Edges aligned ${chip('T', 'Top')}${chip('B', 'Bottom')}${chip('L', 'Left')}${chip('R', 'Right')}</span>` +
-    `<span>${S.W} × ${S.H} px · gap ${S.gap}px · corner radius ${+(S.gap / 2).toFixed(1)}px</span>`;
+    `<span>${S.W} × ${S.H} px · gap ${gapOf()}px · corner radius ${+(gapOf() / 2).toFixed(1)}px</span>`;
 }
 
 function gapHint(res) {
   const el = $('gapHint');
-  el.className = 'hint' + (res.gapTooBig ? ' warn' : '');
-  el.textContent = res.gapTooBig
-    ? `Too large for this pattern size: keep the gap at ${res.maxGap}px or less, or make the pattern bigger.`
-    : `Space between shapes and the outer margin. Corners round to half the gap. Up to ${res.maxGap}px works at this size.`;
+  const capped = S.gap > res.maxGap;
+  el.className = 'hint' + (capped ? ' warn' : '');
+  el.textContent = capped
+    ? `Capped at ${res.maxGap}px for this pattern size (you set ${S.gap}px). Make the pattern bigger and the gap grows back, up to ${S.gap}px.`
+    : `Space between shapes and the outer margin; corners round to half the gap. Up to ${res.maxGap}px at this pattern size — bigger patterns (and bigger zones) allow wider gaps.`;
 }
 
 function banner() {
@@ -350,7 +355,7 @@ const dedupe = arr => { arr.sort((a, b) => a - b); const o = []; for (const v of
 const snapX = L => L.sx || (L.sx = dedupe([...L.xs, ...L.vx]));
 const snapY = L => L.sy || (L.sy = dedupe([...L.ys, ...L.vy]));
 
-function maskOf(st) { const h = st.gap / 2; return [h, h, st.W - h, st.H - h]; }
+function maskOf(st) { const h = gapOf(st) / 2; return [h, h, st.W - h, st.H - h]; }
 
 function bestSnap(lines, targets, delta) {
   let best = null;
@@ -732,10 +737,10 @@ document.addEventListener('keydown', e => {
     '+': () => setState({ size: clamp(S.size * (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
     '-': () => setState({ size: clamp(S.size / (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
     '_': () => setState({ size: clamp(S.size / 1.01, 10, 2000) }),
-    ']': () => setState({ gap: clamp(S.gap + (e.shiftKey ? 5 : 1), 0, 1000) }),
-    '}': () => setState({ gap: clamp(S.gap + 5, 0, 1000) }),
-    '[': () => setState({ gap: clamp(S.gap - (e.shiftKey ? 5 : 1), 0, 1000) }),
-    '{': () => setState({ gap: clamp(S.gap - 5, 0, 1000) }),
+    ']': () => setState({ gap: clamp(gapOf() + (e.shiftKey ? 5 : 1), 1, gapLimit(rawEngine(S))) }),
+    '}': () => setState({ gap: clamp(gapOf() + 5, 1, gapLimit(rawEngine(S))) }),
+    '[': () => setState({ gap: clamp(gapOf() - (e.shiftKey ? 5 : 1), 1, 1000) }),
+    '{': () => setState({ gap: clamp(gapOf() - 5, 1, 1000) }),
     c: () => (e.shiftKey ? $('btnCenterShape').click() : $('btnCenter').click()),
     a: () => alignBest(),
     f: () => fitNearest(e.shiftKey ? 'x' : 'y'),
@@ -784,6 +789,7 @@ window.PatternStudio = {
 };
 
 buildPatternList();
+S.gap = clamp(Math.round(S.gap), 1, 1000);
 syncControls();
 if (!HAD_HASH) autoFit();
 render();

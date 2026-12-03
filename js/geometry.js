@@ -420,7 +420,10 @@ export function preparePattern(pat) {
     const lb = [Math.min(...all.map(b => b[0])), Math.min(...all.map(b => b[1])), Math.max(...all.map(b => b[2])), Math.max(...all.map(b => b[3]))];
     return { ...L, shapes, lb };
   });
-  const out = { ...pat, layers, minShapeWidth: Math.min(...layers.flatMap(L => L.shapes.map(s => s.minW))) };
+  // typical shape size: square root of the median shape area (pattern units)
+  const areas = layers.flatMap(L => L.shapes.map(s => Math.abs(s.area))).sort((a, b) => a - b);
+  const refSize = Math.sqrt(areas[Math.floor(areas.length / 2)]);
+  const out = { ...pat, layers, refSize, minShapeWidth: Math.min(...layers.flatMap(L => L.shapes.map(s => s.minW))) };
   prepCache.set(pat, out);
   return out;
 }
@@ -507,11 +510,18 @@ export function buildPattern(st) {
   const median = pool.length ? pool[Math.floor(pool.length / 2)] : 0;
   let tiny = 0;
   for (const s of segments) { s.tiny = !s.whole && s.thick < median * 0.3; if (s.tiny) tiny++; }
-  // Gap guidance: gaps should take up no more than half of the smallest shape's width.
+  const maxGap = gapLimit(st);
+  return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap };
+}
+
+// Largest gap that keeps the look, in zone px. The gap may be at most 8% of
+// a typical shape's size (and never more than half the smallest shape's
+// width). It grows with the pattern, so big zones (print) allow big gaps.
+export const GAP_RATIO = 0.08;
+export function gapLimit(st) {
   const pat = preparePattern(st.pattern);
   const k = st.scale * Math.min(st.stretchX || 1, st.stretchY || 1);
-  const maxGap = Math.floor(pat.minShapeWidth * k * 0.5);
-  return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap };
+  return Math.max(1, Math.floor(Math.min(pat.refSize * GAP_RATIO, pat.minShapeWidth * 0.5) * k));
 }
 
 // Horizontal / vertical pattern lines (zone coordinates) – used for edge snapping.

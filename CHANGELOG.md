@@ -17,6 +17,16 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.1.12] – 2026-12-03
+
+### Changed
+- **The gap is now capped** so it can't swamp the shapes. The most it can be is 8% of a typical shape's size in the current pattern (and never more than half the width of the smallest shape).
+  - The cap scales with the pattern, so larger patterns and larger zones (print pieces) allow wider gaps. A 5000 × 5000 zone at 100% allows about 46–70px depending on the pattern.
+  - The gap slider tops out at the cap.
+  - The gap you set is remembered. If a smaller pattern caps it, the gap section explains why, and the gap grows back to your setting when the pattern gets big enough again.
+  - The minimum gap is now 1px.
+- Removed the "gap too large" warning from the status bar, since that can no longer happen.
+
 ## [0.1.11] – 2026-12-03
 
 ### Changed
