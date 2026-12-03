@@ -17,6 +17,11 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.1.11] – 2026-12-03
+
+### Changed
+- **Arrow keys** now do what the direction pad does: they line the nearest pattern line up with that edge. The ⌥/Alt + arrow shortcut has been removed.
+
 ## [0.1.10] – 2026-12-03
 
 ### Changed
