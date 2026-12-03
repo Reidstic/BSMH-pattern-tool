@@ -389,6 +389,23 @@ function alignEdge(edge) {
   setState(shifted(S, edge === 'L' || edge === 'R' ? d : 0, edge === 'T' || edge === 'B' ? d : 0));
 }
 
+// Arrow keys: move the pattern in that direction to the next spot where a
+// pattern line (or corner) meets one of the two edges across that axis.
+function stepSnap(x, y) {
+  if (isStretched()) setState({ sx: 1, sy: 1 });
+  const m = maskOf(S), L = linesAround(S, 0.6);
+  const vertical = y !== 0, dir = vertical ? y : x;
+  const arr = vertical ? snapY(L) : snapX(L);
+  const targets = vertical ? [m[1], m[3]] : [m[0], m[2]];
+  let best = null;
+  for (const t of targets) for (const l of arr) {
+    const d = t - l;
+    if (d * dir > 0.05 && (best === null || Math.abs(d) < Math.abs(best))) best = d;
+  }
+  if (best === null) { flash('No pattern lines run that way at this rotation.'); return; }
+  setState(shifted(S, vertical ? 0 : best, vertical ? best : 0));
+}
+
 // Pairs of lines that could span [lo, hi] after scaling about c by `ratio`.
 function spanPairs(arr, lo, hi, c, minR, maxR) {
   const out = [];
@@ -673,8 +690,7 @@ const SHORTCUTS = [
     ['Drag', 'Move the pattern'],
     [kb(SHIFT) + ' + drag', 'Lock the move to 0°, 45° or 90°'],
     ['Scroll', 'Resize around the pointer'],
-    [kb('←') + kb('↑') + kb('→') + kb('↓'), 'Nudge 1 px'],
-    [kb(SHIFT) + ' + arrows', 'Nudge 10 px'],
+    [kb('←') + kb('↑') + kb('→') + kb('↓'), 'Move to the next spot where a line meets an edge'],
   ]],
   ['Alignment', [
     [kb(ALT) + ' + arrows', 'Align the nearest line to that edge'],
@@ -720,8 +736,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     const [x, y, edge] = arrows[e.key];
     if (e.altKey) { alignEdge(edge); return; }
-    const step = e.shiftKey ? 10 : 1;
-    setState(shifted({ ...S, sx: 1, sy: 1 }, x * step, y * step));
+    stepSnap(x, y);
     return;
   }
   if (e.altKey) return;
