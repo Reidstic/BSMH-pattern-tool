@@ -2,6 +2,11 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
+## [0.2.1] – 2026-12-03
+
+### Fixed
+- Pattern 04: when the crop cut a chevron close to its inside corner, part of the shape could poke past the margin. V-shaped (concave) shapes are now offset by splitting them along the inside corner, offsetting each convex part, and joining them back together. This also handles a shape that pinches off into two pieces.
+
 ## [0.2.0] – 2026-12-03
 
 ### Added

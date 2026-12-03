@@ -216,39 +216,94 @@ function insetConvex(p, d) {
   return cleanPoly(q);
 }
 
-function lineIntersect(P1, d1, P2, d2) {
-  const den = cross(d1[0], d1[1], d2[0], d2[1]);
-  if (Math.abs(den) < 1e-12) return null;
-  const t = cross(P2[0] - P1[0], P2[1] - P1[1], d2[0], d2[1]) / den;
-  return [P1[0] + t * d1[0], P1[1] + t * d1[1]];
-}
-
-function insetMitre(p, d) {
-  let lines = p.map((A, i) => {
-    const B = p[(i + 1) % p.length];
-    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
-    return { P: [A[0] - dy / L * d, A[1] + dx / L * d], u: [dx / L, dy / L] };
-  });
-  for (let iter = 0; iter < 50 && lines.length >= 3; iter++) {
-    const n = lines.length;
-    const pts = lines.map((l, i) => lineIntersect(lines[(i + n - 1) % n].P, lines[(i + n - 1) % n].u, l.P, l.u) || l.P);
-    let bad = -1, worst = 0;
-    for (let i = 0; i < n; i++) {
-      const a = pts[i], b = pts[(i + 1) % n];
-      const proj = (b[0] - a[0]) * lines[i].u[0] + (b[1] - a[1]) * lines[i].u[1];
-      if (proj < worst - 1e-9) { worst = proj; bad = i; }
+// Concave shapes (e.g. pattern 04's chevrons, or a chevron cut by the crop):
+// cut the shape into convex parts along the bisector of each inside corner,
+// pull in only the parts' real outline edges (not the cut lines), then join
+// the parts back up. Cutting along the bisector makes this match a mitred
+// offset exactly, and because each part is convex it also handles a shape
+// that pinches off into two pieces (which a plain mitre offset gets wrong).
+function bisectorSplit(V) {
+  // V: [{ p:[x,y], cut:bool }]; cut marks the edge from this vertex to the next
+  const n = V.length;
+  for (let i = 0; i < n; i++) {
+    const A = V[(i + n - 1) % n].p, P = V[i].p, B = V[(i + 1) % n].p;
+    const ix = P[0] - A[0], iy = P[1] - A[1], ox = B[0] - P[0], oy = B[1] - P[1];
+    if (cross(ix, iy, ox, oy) >= -1e-9 * Math.hypot(ix, iy) * Math.hypot(ox, oy)) continue; // not reflex
+    const li = Math.hypot(ix, iy), lo = Math.hypot(ox, oy);
+    let dx = -iy / li - oy / lo, dy = ix / li + ox / lo;
+    const dl = Math.hypot(dx, dy); dx /= dl; dy /= dl;
+    let best = null;
+    for (let j = 0; j < n; j++) {
+      const j2 = (j + 1) % n;
+      if (j === i || j2 === i) continue;
+      const Q0 = V[j].p, Q1 = V[j2].p;
+      const ex = Q1[0] - Q0[0], ey = Q1[1] - Q0[1];
+      const den = cross(dx, dy, ex, ey);
+      if (Math.abs(den) < 1e-12) continue;
+      const wx = Q0[0] - P[0], wy = Q0[1] - P[1];
+      const t = cross(wx, wy, ex, ey) / den;      // along the ray
+      const u = cross(wx, wy, dx, dy) / den;      // along the edge
+      if (t > 1e-7 && u >= -1e-9 && u <= 1 + 1e-9 && (!best || t < best.t)) best = { t, u, j };
     }
-    if (bad < 0) {
-      const q = cleanPoly(pts);
-      return signedArea(q) > 1e-9 ? q : [];
-    }
-    lines.splice(bad, 1);
+    if (!best) continue;
+    const H = [P[0] + dx * best.t, P[1] + dy * best.t];
+    const j = best.j, j2 = (j + 1) % n;
+    const first = [], second = [];
+    // first: P .. V[j], H
+    for (let k = i; ; k = (k + 1) % n) { first.push({ ...V[k] }); if (k === j) break; }
+    first.push({ p: H, cut: true });
+    // second: H, V[j+1] .. P
+    second.push({ p: H, cut: V[j].cut });
+    for (let k = j2; ; k = (k + 1) % n) { second.push({ ...V[k] }); if (k === i) break; }
+    second[second.length - 1].cut = true;
+    const clean = Q => Q.filter((v, k) => { const w = Q[(k + 1) % Q.length]; return Math.hypot(v.p[0] - w.p[0], v.p[1] - w.p[1]) > 1e-9; });
+    const a = clean(first), b = clean(second);
+    if (a.length < 3 || b.length < 3) continue;
+    return [...bisectorSplit(a), ...bisectorSplit(b)];
   }
-  return [];
+  return [V];
 }
 
+function insetConcave(p, d) {
+  const parts = bisectorSplit(p.map(q => ({ p: q, cut: false })));
+  // every real outline edge, with the part it belongs to
+  const edges = [];
+  parts.forEach((part, pi) => part.forEach((v, i) => {
+    if (v.cut) return;
+    const A = v.p, B = part[(i + 1) % part.length].p;
+    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+    if (L > 1e-12) edges.push({ pi, A, B, L, ux: dx / L, uy: dy / L, nx: -dy / L, ny: dx / L });
+  }));
+  const same = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
+  const pieces = [];
+  parts.forEach((part, pi) => {
+    let q = part.map(v => v.p);
+    for (const e of edges) {
+      if (!q.length) break;
+      const c = -(e.nx * e.A[0] + e.ny * e.A[1] + d);
+      if (e.pi !== pi) {
+        // An edge from another part also counts when it is close by, but not
+        // through the inside corner the parts were split at (that would cut
+        // away too much), and only where it actually faces this part.
+        if (part.some(v => same(v.p, e.A) || same(v.p, e.B))) continue;
+        const bad = q.filter(v => -e.nx * v[0] - e.ny * v[1] > c + 1e-9);
+        if (!bad.length) continue;
+        const inSpan = bad.every(v => { const t = (v[0] - e.A[0]) * e.ux + (v[1] - e.A[1]) * e.uy; return t > -d && t < e.L + d; });
+        if (!inSpan) continue;
+      }
+      q = clipHalfPlane(q, -e.nx, -e.ny, c);
+    }
+    q = cleanPoly(q);
+    if (q.length >= 3 && signedArea(q) > 1e-9) pieces.push(q);
+  });
+  if (!pieces.length) return [];
+  return mergePieces(pieces);
+}
+
+// Returns a list of polygons (a shape can pinch off into more than one).
 export function inset(p, d) {
-  return isConvex(p) ? insetConvex(p, d) : insetMitre(p, d);
+  if (isConvex(p)) { const q = insetConvex(p, d); return q.length >= 3 ? [q] : []; }
+  return insetConcave(p, d);
 }
 
 // ---------- round corners ----------
@@ -401,13 +456,16 @@ export function buildPattern(st) {
     const loops = mergePieces(pieces);
     const whole = loops.length === 1 && Math.abs(signedArea(loops[0])) > s.fullArea * 0.999;
     loops.forEach((loop, k) => {
-      const inner = h > 0 ? inset(loop, h) : loop;
-      if (inner.length < 3 || signedArea(inner) < minArea) {
+      const inners = (h > 0 ? inset(loop, h) : [loop]).filter(q => signedArea(q) >= minArea);
+      if (!inners.length) {
         // only count real slivers, not hairline leftovers of edges that line up exactly
         if (signedArea(loop) > Math.max(1, h * h)) removed++;
         return;
       }
-      segments.push({ id: loops.length > 1 ? `${s.id}#${k}` : s.id, shapeId: s.id, whole, clip: loop, poly: inner, d: roundedPath(inner, h), thick: thickness(inner) });
+      inners.forEach((inner, m) => {
+        const id = s.id + (loops.length > 1 ? `#${k}` : '') + (inners.length > 1 ? `.${m}` : '');
+        segments.push({ id, shapeId: s.id, whole: whole && inners.length === 1, clip: loop, poly: inner, d: roundedPath(inner, h), thick: thickness(inner) });
+      });
     });
   }
   // Tiny pieces: much thinner than a typical whole shape in this crop.
