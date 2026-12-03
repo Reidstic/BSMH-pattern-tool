@@ -1,0 +1,420 @@
+// Pattern geometry engine.
+//
+// Mirrors the Illustrator workflow from the brand team:
+//   1. clipping mask = pattern zone shrunk by half the gap on every side
+//   2. "divide": every pattern shape is cut by the mask
+//   3. "offset path": every piece is pulled in by half the gap (mitred)
+//   4. "round corners": every corner is rounded by half the gap
+// The result: equal gaps between shapes and a margin equal to the gap.
+//
+// Polygons are arrays of [x, y]. All polygons are kept with a positive
+// shoelace area so the interior is to the left of each edge (math sense).
+
+const EPS = 1e-9;
+
+export function signedArea(p) {
+  let a = 0;
+  for (let i = 0, n = p.length; i < n; i++) {
+    const [x0, y0] = p[(i + n - 1) % n], [x1, y1] = p[i];
+    a += x0 * y1 - x1 * y0;
+  }
+  return a / 2;
+}
+
+export function orient(p) { return signedArea(p) < 0 ? p.slice().reverse() : p; }
+
+export function bbox(p) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of p) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+  return [x0, y0, x1, y1];
+}
+
+const cross = (ax, ay, bx, by) => ax * by - ay * bx;
+
+// Remove duplicate and collinear vertices.
+export function cleanPoly(p, tol = 1e-6) {
+  let q = [];
+  for (const v of p) {
+    const l = q[q.length - 1];
+    if (!l || Math.abs(l[0] - v[0]) > tol || Math.abs(l[1] - v[1]) > tol) q.push(v);
+  }
+  if (q.length > 1) {
+    const f = q[0], l = q[q.length - 1];
+    if (Math.abs(f[0] - l[0]) <= tol && Math.abs(f[1] - l[1]) <= tol) q.pop();
+  }
+  let changed = true;
+  while (changed && q.length > 2) {
+    changed = false;
+    for (let i = 0; i < q.length; i++) {
+      const a = q[(i + q.length - 1) % q.length], b = q[i], c = q[(i + 1) % q.length];
+      const abx = b[0] - a[0], aby = b[1] - a[1], bcx = c[0] - b[0], bcy = c[1] - b[1];
+      const lab = Math.hypot(abx, aby), lbc = Math.hypot(bcx, bcy);
+      if (lab < tol || lbc < tol) { q.splice(i, 1); changed = true; break; }
+      const cr = cross(abx, aby, bcx, bcy) / (lab * lbc);
+      const dot = abx * bcx + aby * bcy;
+      if (Math.abs(cr) < 1e-9 && dot > 0) { q.splice(i, 1); changed = true; break; }
+    }
+  }
+  return q;
+}
+
+export function isConvex(p) {
+  const n = p.length;
+  for (let i = 0; i < n; i++) {
+    const a = p[i], b = p[(i + 1) % n], c = p[(i + 2) % n];
+    if (cross(b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]) < -1e-9) return false;
+  }
+  return true;
+}
+
+// Keep the part of polygon p where nx*x + ny*y <= c (Sutherland–Hodgman step).
+export function clipHalfPlane(p, nx, ny, c) {
+  const out = [];
+  const n = p.length;
+  for (let i = 0; i < n; i++) {
+    const A = p[i], B = p[(i + 1) % n];
+    const da = nx * A[0] + ny * A[1] - c, db = nx * B[0] + ny * B[1] - c;
+    if (da <= 0) out.push(A);
+    if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
+      const t = da / (da - db);
+      out.push([A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])]);
+    }
+  }
+  return out;
+}
+
+export function clipRect(p, x0, y0, x1, y1) {
+  let q = clipHalfPlane(p, -1, 0, -x0);
+  if (q.length) q = clipHalfPlane(q, 1, 0, x1);
+  if (q.length) q = clipHalfPlane(q, 0, -1, -y0);
+  if (q.length) q = clipHalfPlane(q, 0, 1, y1);
+  return q;
+}
+
+// ---------- convex decomposition (ear clipping + Hertel–Mehlhorn merge) ----------
+function pointInTri(p, a, b, c) {
+  const d1 = cross(b[0] - a[0], b[1] - a[1], p[0] - a[0], p[1] - a[1]);
+  const d2 = cross(c[0] - b[0], c[1] - b[1], p[0] - b[0], p[1] - b[1]);
+  const d3 = cross(a[0] - c[0], a[1] - c[1], p[0] - c[0], p[1] - c[1]);
+  return d1 > EPS && d2 > EPS && d3 > EPS;
+}
+export function convexParts(poly) {
+  const p = cleanPoly(orient(poly));
+  if (isConvex(p)) return [p];
+  const idx = p.map((_, i) => i);
+  const tris = [];
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 1000) {
+    let cut = false;
+    for (let k = 0; k < idx.length; k++) {
+      const ia = idx[(k + idx.length - 1) % idx.length], ib = idx[k], ic = idx[(k + 1) % idx.length];
+      const a = p[ia], b = p[ib], c = p[ic];
+      if (cross(b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]) <= EPS) continue;
+      if (idx.some(j => j !== ia && j !== ib && j !== ic && pointInTri(p[j], a, b, c))) continue;
+      tris.push([ia, ib, ic]); idx.splice(k, 1); cut = true; break;
+    }
+    if (!cut) break;
+  }
+  if (idx.length === 3) tris.push(idx.slice());
+  // greedy merge of neighbouring pieces while the union stays convex
+  let parts = tris.map(t => t.slice());
+  let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
+      const A = parts[i], B = parts[j];
+      for (let a = 0; a < A.length; a++) {
+        const u = A[a], v = A[(a + 1) % A.length];
+        const b = B.findIndex((x, k) => x === v && B[(k + 1) % B.length] === u);
+        if (b < 0) continue;
+        const C = [];
+        for (let k = 0; k < A.length; k++) { C.push(A[(a + 1 + k) % A.length]); }
+        // C starts at v and ends at u; append B's vertices after u up to before v
+        for (let k = 2; k < B.length; k++) C.push(B[(b + k) % B.length]);
+        if (isConvex(C.map(i2 => p[i2]))) { parts[i] = C; parts.splice(j, 1); merged = true; break outer; }
+      }
+    }
+  }
+  return parts.map(ix => cleanPoly(ix.map(i => p[i])));
+}
+
+// ---------- merging pieces that belong to one shape ----------
+// Cancels shared (opposite-direction) collinear edges, then chains the rest
+// into closed loops. Works for any set of non-overlapping polygons.
+export function mergePieces(pieces) {
+  if (pieces.length === 1) return [pieces[0]];
+  const groups = [];
+  for (const p of pieces) {
+    for (let i = 0; i < p.length; i++) {
+      const A = p[i], B = p[(i + 1) % p.length];
+      const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+      if (L < 1e-9) continue;
+      let ux = dx / L, uy = dy / L, s = 1;
+      if (uy < -1e-12 || (Math.abs(uy) <= 1e-12 && ux < 0)) { ux = -ux; uy = -uy; s = -1; }
+      const off = -uy * A[0] + ux * A[1];
+      let g = groups.find(G => Math.abs(G.ux * uy - G.uy * ux) < 1e-7 && Math.abs(G.off - off) < 1e-5);
+      if (!g) { g = { ux, uy, off, segs: [] }; groups.push(g); }
+      const t0 = g.ux * A[0] + g.uy * A[1], t1 = g.ux * B[0] + g.uy * B[1];
+      g.segs.push([Math.min(t0, t1), Math.max(t0, t1), s]);
+    }
+  }
+  const edges = [];
+  for (const g of groups) {
+    const raw = g.segs.flatMap(s => [s[0], s[1]]).sort((a, b) => a - b);
+    const ts = [];
+    for (const t of raw) if (!ts.length || t - ts[ts.length - 1] > 1e-6) ts.push(t);
+    // snap segment ends onto the merged breakpoints
+    const snap = t => ts.reduce((b, v) => Math.abs(v - t) < Math.abs(b - t) ? v : b, ts[0]);
+    for (const s of g.segs) { s[0] = snap(s[0]); s[1] = snap(s[1]); }
+    let run = null;
+    const flush = () => { if (run) edges.push(run); run = null; };
+    for (let k = 0; k < ts.length - 1; k++) {
+      const m = (ts[k] + ts[k + 1]) / 2;
+      let w = 0;
+      for (const s of g.segs) if (s[0] < m && m < s[1]) w += s[2];
+      if (w === 0) { flush(); continue; }
+      const sg = w > 0 ? 1 : -1;
+      if (run && run.sg === sg && Math.abs(run.t1 - ts[k]) < 1e-6) run.t1 = ts[k + 1];
+      else { flush(); run = { g, sg, t0: ts[k], t1: ts[k + 1] }; }
+    }
+    flush();
+  }
+  const P = (g, t) => [g.ux * t - g.uy * g.off, g.uy * t + g.ux * g.off];
+  const segs = edges.map(e => ({
+    a: e.sg > 0 ? P(e.g, e.t0) : P(e.g, e.t1),
+    b: e.sg > 0 ? P(e.g, e.t1) : P(e.g, e.t0),
+    used: false,
+  }));
+  const near = (p, q) => Math.abs(p[0] - q[0]) < 1e-4 && Math.abs(p[1] - q[1]) < 1e-4;
+  const loops = [];
+  for (const e of segs) {
+    if (e.used) continue;
+    const loop = [];
+    let cur = e, guard = 0;
+    while (cur && !cur.used && guard++ < 10000) {
+      cur.used = true; loop.push(cur.a);
+      cur = segs.find(x => !x.used && near(x.a, cur.b));
+    }
+    const c = cleanPoly(loop);
+    if (c.length >= 3 && Math.abs(signedArea(c)) > 1e-6) loops.push(c);
+  }
+  return loops;
+}
+
+// ---------- inset (offset path inward, mitred) ----------
+function insetConvex(p, d) {
+  let q = p;
+  const n = p.length;
+  for (let i = 0; i < n && q.length; i++) {
+    const A = p[i], B = p[(i + 1) % n];
+    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+    if (L < 1e-12) continue;
+    const nx = -dy / L, ny = dx / L; // inward normal
+    // keep n·x >= n·A + d  ->  (-n)·x <= -(n·A + d)
+    q = clipHalfPlane(q, -nx, -ny, -(nx * A[0] + ny * A[1] + d));
+  }
+  return cleanPoly(q);
+}
+
+function lineIntersect(P1, d1, P2, d2) {
+  const den = cross(d1[0], d1[1], d2[0], d2[1]);
+  if (Math.abs(den) < 1e-12) return null;
+  const t = cross(P2[0] - P1[0], P2[1] - P1[1], d2[0], d2[1]) / den;
+  return [P1[0] + t * d1[0], P1[1] + t * d1[1]];
+}
+
+function insetMitre(p, d) {
+  let lines = p.map((A, i) => {
+    const B = p[(i + 1) % p.length];
+    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+    return { P: [A[0] - dy / L * d, A[1] + dx / L * d], u: [dx / L, dy / L] };
+  });
+  for (let iter = 0; iter < 50 && lines.length >= 3; iter++) {
+    const n = lines.length;
+    const pts = lines.map((l, i) => lineIntersect(lines[(i + n - 1) % n].P, lines[(i + n - 1) % n].u, l.P, l.u) || l.P);
+    let bad = -1, worst = 0;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      const proj = (b[0] - a[0]) * lines[i].u[0] + (b[1] - a[1]) * lines[i].u[1];
+      if (proj < worst - 1e-9) { worst = proj; bad = i; }
+    }
+    if (bad < 0) {
+      const q = cleanPoly(pts);
+      return signedArea(q) > 1e-9 ? q : [];
+    }
+    lines.splice(bad, 1);
+  }
+  return [];
+}
+
+export function inset(p, d) {
+  return isConvex(p) ? insetConvex(p, d) : insetMitre(p, d);
+}
+
+// ---------- round corners ----------
+// Returns an SVG path string. Every corner gets radius r (clamped so two
+// neighbouring corners never overlap on one edge, as Illustrator does).
+export function roundedPath(p, r, fmt = v => +v.toFixed(3)) {
+  const n = p.length;
+  const corners = [];
+  for (let i = 0; i < n; i++) {
+    const A = p[(i + n - 1) % n], V = p[i], B = p[(i + 1) % n];
+    let ix = V[0] - A[0], iy = V[1] - A[1]; const li = Math.hypot(ix, iy); ix /= li; iy /= li;
+    let ox = B[0] - V[0], oy = B[1] - V[1]; const lo = Math.hypot(ox, oy); ox /= lo; oy /= lo;
+    const turn = Math.atan2(cross(ix, iy, ox, oy), ix * ox + iy * oy);
+    let t = r > 0 ? r * Math.tan(Math.abs(turn) / 2) : 0;
+    corners.push({ V, ix, iy, ox, oy, li, lo, turn, t });
+  }
+  for (let i = 0; i < n; i++) {
+    const c = corners[i], nx = corners[(i + 1) % n];
+    const edge = c.lo, need = c.t + nx.t;
+    if (need > edge && need > 0) { const k = edge / need; c.tOut = c.t * k; nx.tIn = nx.t * k; }
+  }
+  let d = '';
+  for (let i = 0; i < n; i++) {
+    const c = corners[i];
+    const t = Math.min(c.tIn ?? c.t, c.tOut ?? c.t);
+    const P1 = [c.V[0] - c.ix * t, c.V[1] - c.iy * t];
+    const P2 = [c.V[0] + c.ox * t, c.V[1] + c.oy * t];
+    d += (i === 0 ? 'M' : 'L') + fmt(P1[0]) + ' ' + fmt(P1[1]);
+    if (t > 1e-6 && Math.abs(c.turn) > 1e-6) {
+      const rr = t / Math.tan(Math.abs(c.turn) / 2);
+      d += 'A' + fmt(rr) + ' ' + fmt(rr) + ' 0 0 ' + (c.turn > 0 ? 1 : 0) + ' ' + fmt(P2[0]) + ' ' + fmt(P2[1]);
+    }
+  }
+  return d + 'Z';
+}
+
+// ---------- pattern placement ----------
+// state: { pattern, W, H, gap, scale (pattern units -> zone px), rotation (deg), ox, oy }
+// (ox, oy) is the pattern-space point that sits at the centre of the zone.
+export function makeTransform(st) {
+  const th = st.rotation * Math.PI / 180, c = Math.cos(th), s = Math.sin(th), k = st.scale;
+  const cx = st.W / 2, cy = st.H / 2;
+  const fwd = (x, y) => { const X = (x - st.ox) * k, Y = (y - st.oy) * k; return [cx + c * X - s * Y, cy + s * X + c * Y]; };
+  const inv = (X, Y) => { const dx = (X - cx) / k, dy = (Y - cy) / k; return [st.ox + c * dx + s * dy, st.oy - s * dx + c * dy]; };
+  return { fwd, inv };
+}
+
+// Prepared pattern: concave shapes pre-split into convex parts.
+const prepCache = new WeakMap();
+export function preparePattern(pat) {
+  if (prepCache.has(pat)) return prepCache.get(pat);
+  const layers = pat.layers.map(L => {
+    const shapes = L.polys.map(poly => {
+      const p = cleanPoly(orient(poly));
+      return { poly: p, parts: convexParts(p), bb: bbox(p) };
+    });
+    const all = shapes.map(s => s.bb);
+    const lb = [Math.min(...all.map(b => b[0])), Math.min(...all.map(b => b[1])), Math.max(...all.map(b => b[2])), Math.max(...all.map(b => b[3]))];
+    return { ...L, shapes, lb };
+  });
+  const out = { ...pat, layers };
+  prepCache.set(pat, out);
+  return out;
+}
+
+// All pattern shapes (in zone coordinates, unclipped) overlapping the region [x0,y0,x1,y1].
+export function placeShapes(st, region) {
+  const pat = preparePattern(st.pattern);
+  const T = makeTransform(st);
+  const [rx0, ry0, rx1, ry1] = region;
+  const corners = [[rx0, ry0], [rx1, ry0], [rx1, ry1], [rx0, ry1]].map(([x, y]) => T.inv(x, y));
+  const pb = bbox(corners);
+  const out = [];
+  pat.layers.forEach((L, li) => {
+    const [a, b] = [L.a, L.b];
+    const hasB = Math.abs(b[0]) + Math.abs(b[1]) > 0;
+    // region to cover, expanded by the layer's own extent
+    const ex0 = pb[0] - L.lb[2], ex1 = pb[2] - L.lb[0], ey0 = pb[1] - L.lb[3], ey1 = pb[3] - L.lb[1];
+    let jRange;
+    if (!hasB) jRange = [0, 0];
+    else {
+      const det = a[0] * b[1] - a[1] * b[0];
+      const vs = [[ex0, ey0], [ex1, ey0], [ex1, ey1], [ex0, ey1]].map(([x, y]) => (a[0] * y - a[1] * x) / det);
+      let j0 = Math.floor(Math.min(...vs)) - 1, j1 = Math.ceil(Math.max(...vs)) + 1;
+      if (L.j[0] !== null) j0 = Math.max(j0, L.j[0]);
+      if (L.j[1] !== null) j1 = Math.min(j1, L.j[1]);
+      jRange = [j0, j1];
+    }
+    for (let j = jRange[0]; j <= jRange[1]; j++) {
+      const bx = j * b[0], by = j * b[1];
+      // a is horizontal for every pattern
+      const i0 = Math.floor((ex0 - bx) / a[0]) - 1, i1 = Math.ceil((ex1 - bx) / a[0]) + 1;
+      if (i1 - i0 > 4000) continue;
+      for (let i = i0; i <= i1; i++) {
+        const dx = i * a[0] + bx, dy = i * a[1] + by;
+        L.shapes.forEach((sh, si) => {
+          const bb = sh.bb;
+          if (bb[2] + dx < pb[0] || bb[0] + dx > pb[2] || bb[3] + dy < pb[1] || bb[1] + dy > pb[3]) return;
+          const tp = q => q.map(([x, y]) => T.fwd(x + dx, y + dy));
+          const poly = tp(sh.poly);
+          const zb = bbox(poly);
+          if (zb[2] < rx0 || zb[0] > rx1 || zb[3] < ry0 || zb[1] > ry1) return;
+          out.push({ id: `${li}.${i}.${j}.${si}`, poly, parts: sh.parts.length > 1 ? sh.parts.map(tp) : [poly] });
+        });
+      }
+    }
+  });
+  return out;
+}
+
+// The full pipeline. Returns finished segments plus diagnostics.
+export function buildPattern(st) {
+  const g = Math.max(0, st.gap), h = g / 2;
+  const mask = [h, h, st.W - h, st.H - h];
+  const shapes = placeShapes(st, mask);
+  const segments = [];
+  let removed = 0;
+  const minArea = Math.max(0.5, g * g * 0.25);
+  for (const s of shapes) {
+    const pieces = [];
+    for (const part of s.parts) {
+      const c = cleanPoly(clipRect(part, ...mask));
+      if (c.length >= 3 && signedArea(c) > 1e-6) pieces.push(c);
+    }
+    if (!pieces.length) continue;
+    const loops = mergePieces(pieces);
+    loops.forEach((loop, k) => {
+      const inner = h > 0 ? inset(loop, h) : loop;
+      if (inner.length < 3 || signedArea(inner) < minArea) {
+        // only count real slivers, not hairline leftovers of edges that line up exactly
+        if (signedArea(loop) > Math.max(1, h * h)) removed++;
+        return;
+      }
+      segments.push({ id: loops.length > 1 ? `${s.id}#${k}` : s.id, clip: loop, poly: inner, d: roundedPath(inner, h) });
+    });
+  }
+  return { segments, shapes, mask, removed };
+}
+
+// Horizontal / vertical pattern lines (zone coordinates) – used for edge snapping.
+export function axisLines(st, region) {
+  const shapes = placeShapes(st, region);
+  const xs = [], ys = [], vx = [], vy = [];
+  const tol = 1e-6;
+  for (const s of shapes) {
+    const p = s.poly;
+    for (let i = 0; i < p.length; i++) {
+      const A = p[i], B = p[(i + 1) % p.length];
+      vx.push(A[0]); vy.push(A[1]);
+      const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      if (L < 1e-6) continue;
+      if (Math.abs(B[1] - A[1]) / L < tol) ys.push((A[1] + B[1]) / 2);
+      else if (Math.abs(B[0] - A[0]) / L < tol) xs.push((A[0] + B[0]) / 2);
+    }
+  }
+  const uniq = arr => { arr.sort((a, b) => a - b); const o = []; for (const v of arr) if (!o.length || v - o[o.length - 1] > 1e-6) o.push(v); return o; };
+  // xs/ys: vertical/horizontal pattern lines. vx/vy: corner points (where lines meet).
+  return { xs: uniq(xs), ys: uniq(ys), vx: uniq(vx), vy: uniq(vy) };
+}
+
+// Rotations allowed for a pattern: multiples of 90° plus angles that make
+// one of the pattern's own line directions horizontal or vertical.
+export function allowedRotations(pat) {
+  const set = new Set();
+  const add = v => set.add(((Math.round(v * 1000) / 1000) % 360 + 360) % 360);
+  for (let k = 0; k < 4; k++) add(k * 90);
+  for (const a of pat.lineAngles) for (let k = 0; k < 4; k++) add(-a + k * 90);
+  return [...set].sort((a, b) => a - b);
+}

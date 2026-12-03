@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BSMH Pattern Studio</title>
+  <link rel="preload" href="fonts/BSMHSans-Regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/BSMHSans-HeadlineExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="panel">
+      <header class="brand">
+        <h1>Pattern Studio</h1>
+        <p class="sub">BSMH Associate Brand <span class="ver" id="version"></span></p>
+      </header>
+
+      <section class="group">
+        <h2>Pattern</h2>
+        <div class="patterns" id="patternList" role="radiogroup" aria-label="Foundational pattern"></div>
+        <p class="pattern-name" id="patternName"></p>
+      </section>
+
+      <section class="group">
+        <h2>Pattern zone</h2>
+        <label class="field">
+          <span>Preset</span>
+          <select id="preset"></select>
+        </label>
+        <div class="row2">
+          <label class="field"><span>Width (px)</span><input type="number" id="zoneW" min="50" max="20000" step="1"></label>
+          <label class="field"><span>Height (px)</span><input type="number" id="zoneH" min="50" max="20000" step="1"></label>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>Gap</h2>
+        <div class="slider-row">
+          <input type="range" id="gapRange" min="0" max="80" step="0.5">
+          <input type="number" id="gapNum" min="0" max="1000" step="0.5" aria-label="Gap in pixels">
+          <span class="unit">px</span>
+        </div>
+        <p class="hint">Sets the space between shapes and the outer margin. Corners round to half the gap automatically.</p>
+      </section>
+
+      <section class="group">
+        <h2>Pattern size</h2>
+        <div class="slider-row">
+          <input type="range" id="sizeRange" min="40" max="400" step="1">
+          <input type="number" id="sizeNum" min="10" max="2000" step="1" aria-label="Pattern size in percent">
+          <span class="unit">%</span>
+        </div>
+        <p class="hint">Big, chunky crops read best. Scroll on the preview to resize.</p>
+      </section>
+
+      <section class="group">
+        <h2>Rotation</h2>
+        <div class="chips" id="rotList" role="radiogroup" aria-label="Rotation"></div>
+      </section>
+
+      <section class="group">
+        <h2>Position</h2>
+        <p class="hint">Drag the preview to move the pattern. Arrow keys nudge (Shift for bigger steps).</p>
+        <label class="check"><input type="checkbox" id="snap" checked> Snap pattern lines to the edges</label>
+        <div class="btns">
+          <button id="btnAlign" type="button" title="Move the pattern so lines meet the nearest edges">Align edges</button>
+          <button id="btnFitH" type="button" title="Adjust size slightly so lines meet both top and bottom">Fit top &amp; bottom</button>
+          <button id="btnFitW" type="button" title="Adjust size slightly so lines meet both left and right">Fit left &amp; right</button>
+          <button id="btnCenter" type="button">Reset position</button>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>Preview</h2>
+        <div class="chips" id="styleList" role="radiogroup" aria-label="Preview style"></div>
+        <label class="check"><input type="checkbox" id="ghost" checked> Show the pattern beyond the zone</label>
+      </section>
+    </aside>
+
+    <main class="stage-wrap">
+      <div class="stage" id="stage" tabindex="0" aria-label="Pattern preview. Drag to move, scroll to resize.">
+        <svg id="view" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+      <footer class="status" id="status" aria-live="polite"></footer>
+    </main>
+  </div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
