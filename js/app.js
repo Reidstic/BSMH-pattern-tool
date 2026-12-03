@@ -44,15 +44,17 @@ let last = null;
 let pick = null;           // shape-fit mode: { ids: [] } or null
 
 // ---------------- tabs ----------------
-document.querySelectorAll('.tabs [role=tab]').forEach(t => {
-  t.onclick = () => {
-    document.querySelectorAll('.tabs [role=tab]').forEach(x => {
-      const on = x === t;
-      x.setAttribute('aria-selected', on);
-      $(x.getAttribute('aria-controls')).hidden = !on;
-    });
-  };
-});
+const TABS = [...document.querySelectorAll('.tabs [role=tab]')];
+function selectTab(i) {
+  const t = TABS[i];
+  if (!t) return;
+  TABS.forEach(x => {
+    const on = x === t;
+    x.setAttribute('aria-selected', on);
+    $(x.getAttribute('aria-controls')).hidden = !on;
+  });
+}
+TABS.forEach((t, i) => { t.onclick = () => selectTab(i); });
 
 // ---------------- pattern list ----------------
 $('version').textContent = 'v' + VERSION;
@@ -261,7 +263,7 @@ function banner() {
 
 let raf = 0;
 const CLEARS_STRETCH = ['n', 'W', 'H', 'size', 'rotation', 'ox', 'oy'];
-function setState(patch, { hash = true } = {}) {
+function setState(patch, { hash = true, record = true } = {}) {
   // panning, resizing, rotating or changing the zone removes any stretch
   if (!('sx' in patch) && CLEARS_STRETCH.some(k => k in patch && patch[k] !== S[k])) { patch = { ...patch, sx: 1, sy: 1 }; }
   Object.assign(S, patch);
@@ -269,7 +271,44 @@ function setState(patch, { hash = true } = {}) {
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(render);
   if (hash) writeHash();
+  if (record) scheduleCommit();
 }
+
+// ---------------- undo / redo ----------------
+// Every change is recorded. Quick runs of changes (a slider drag, scrolling,
+// one button that moves and resizes) are grouped into a single step.
+const HIST_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'snap', 'ghost'];
+const snap = () => Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]));
+const sameSnap = (a, b) => HIST_KEYS.every(k => a[k] === b[k]);
+const hist = { list: [], i: -1 };
+let commitT = 0;
+function commit() {
+  clearTimeout(commitT); commitT = 0;
+  const s = snap();
+  if (hist.i >= 0 && sameSnap(hist.list[hist.i], s)) return;
+  hist.list.splice(hist.i + 1);
+  hist.list.push(s);
+  if (hist.list.length > 200) hist.list.shift();
+  hist.i = hist.list.length - 1;
+  syncHistory();
+}
+function scheduleCommit() { clearTimeout(commitT); commitT = setTimeout(commit, 400); syncHistory(); }
+function undo() {
+  if (commitT) commit();
+  if (hist.i <= 0) return;
+  hist.i--; exitPick(); setState({ ...hist.list[hist.i] }, { record: false }); syncHistory();
+}
+function redo() {
+  if (commitT) commit();
+  if (hist.i >= hist.list.length - 1) return;
+  hist.i++; exitPick(); setState({ ...hist.list[hist.i] }, { record: false }); syncHistory();
+}
+function syncHistory() {
+  $('btnUndo').disabled = hist.i <= 0 && !commitT;
+  $('btnRedo').disabled = hist.i >= hist.list.length - 1;
+}
+$('btnUndo').onclick = undo;
+$('btnRedo').onclick = redo;
 
 // ---------------- positioning helpers ----------------
 // Move the pattern by (dx, dy) zone px.
@@ -466,14 +505,21 @@ stage.addEventListener('pointermove', e => {
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
   drag.moved = true;
   let dx = (e.clientX - drag.x) / viewFit.v, dy = (e.clientY - drag.y) / viewFit.v;
-  if (drag.lines) {
+  if (e.shiftKey) {
+    // like Adobe apps: hold Shift to lock the move to 0°, 45° or 90°
+    const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    const len = dx * Math.cos(ang) + dy * Math.sin(ang);
+    dx = len * Math.cos(ang); dy = len * Math.sin(ang);
+    if (Math.abs(dx) < 1e-9) dx = 0; if (Math.abs(dy) < 1e-9) dy = 0;
+  }
+  if (drag.lines && !e.shiftKey) {
     const m = maskOf(drag.st), thr = 8 / viewFit.v;
     const sy = bestSnap(snapY(drag.lines), [m[1], m[3]], dy);
     const sx = bestSnap(snapX(drag.lines), [m[0], m[2]], dx);
     if (sy !== null && Math.abs(sy) < thr) dy += sy;
     if (sx !== null && Math.abs(sx) < thr) dx += sx;
   }
-  setState(shifted(drag.st, dx, dy), { hash: false });
+  setState(shifted(drag.st, dx, dy), { hash: false, record: false });
 });
 const endDrag = () => {
   if (!drag) return;
@@ -482,7 +528,7 @@ const endDrag = () => {
     const sid = d.target && d.target.getAttribute && d.target.getAttribute('data-sid');
     if (sid) togglePick(sid);
   }
-  if (d.moved) writeHash();
+  if (d.moved) { writeHash(); commit(); }
 };
 stage.addEventListener('pointerup', endDrag);
 stage.addEventListener('pointercancel', endDrag);
@@ -500,13 +546,105 @@ stage.addEventListener('wheel', e => {
   setState({ size, ox: S.ox + p[0] - q[0], oy: S.oy + p[1] - q[1] });
 }, { passive: false });
 
-stage.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { exitPick(); return; }
-  const k = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  if (!k) return;
-  e.preventDefault();
-  const step = (e.shiftKey ? 10 : 1);
-  setState(shifted({ ...S, sx: 1, sy: 1 }, k[0] * step, k[1] * step));
+// ---------------- keyboard shortcuts ----------------
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MOD = MAC ? '⌘' : 'Ctrl', ALT = MAC ? '⌥' : 'Alt', SHIFT = MAC ? '⇧' : 'Shift';
+const kb = (...keys) => keys.map(x => `<kbd>${x}</kbd>`).join('');
+const SHORTCUTS = [
+  ['General', [
+    [kb(MOD, 'Z'), 'Undo'],
+    [kb(SHIFT, MOD, 'Z') + ' / ' + kb(MOD, 'Y'), 'Redo'],
+    [kb(ALT, '1') + '–' + kb('5'), 'Switch tabs (Pattern, Color, Photo, Text, Export)'],
+    [kb('?'), 'Show this guide'],
+    [kb('Esc'), 'Close dialogs / leave Fit to shapes'],
+  ]],
+  ['Pattern', [
+    [kb('1') + '–' + kb('7'), 'Choose pattern 01–07'],
+    [kb('R') + ' / ' + kb(SHIFT, 'R'), 'Next / previous rotation'],
+    [kb('=') + ' / ' + kb('−'), 'Bigger / smaller (5%)'],
+    [kb(SHIFT, '=') + ' / ' + kb(SHIFT, '−'), 'Bigger / smaller (1%)'],
+    [kb(']') + ' / ' + kb('['), 'Gap +1 / −1 px'],
+    [kb(SHIFT, ']') + ' / ' + kb(SHIFT, '['), 'Gap +5 / −5 px'],
+  ]],
+  ['Moving', [
+    ['Drag', 'Move the pattern'],
+    [kb(SHIFT) + ' + drag', 'Lock the move to 0°, 45° or 90°'],
+    ['Scroll', 'Resize around the pointer'],
+    [kb('←') + kb('↑') + kb('→') + kb('↓'), 'Nudge 1 px'],
+    [kb(SHIFT) + ' + arrows', 'Nudge 10 px'],
+  ]],
+  ['Alignment', [
+    [kb(ALT) + ' + arrows', 'Align the nearest line to that edge'],
+    [kb('C'), 'Center pattern'],
+    [kb('A'), 'Align nearest edges'],
+    [kb('F') + ' / ' + kb(SHIFT, 'F'), 'Fit top & bottom / left & right'],
+    [kb('S'), 'Fit to shapes'],
+    [kb('N'), 'Snap while dragging on/off'],
+    [kb('G'), 'Show pattern beyond the zone on/off'],
+  ]],
+];
+$('keysBody').innerHTML = SHORTCUTS.map(([h, rows]) =>
+  `<section><h3>${h}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>`).join('');
+const keysDialog = $('keysDialog');
+const openKeys = () => { if (!keysDialog.open) keysDialog.showModal(); };
+$('btnKeys').onclick = openKeys;
+$('keysClose').onclick = () => keysDialog.close();
+keysDialog.addEventListener('click', e => { if (e.target === keysDialog) keysDialog.close(); });
+
+function stepRotation(dir) {
+  const rots = allowedRotations(pattern());
+  const i = rots.indexOf(S.rotation);
+  setRotation(rots[(Math.max(0, i) + dir + rots.length) % rots.length]);
+}
+
+document.addEventListener('keydown', e => {
+  const mod = e.metaKey || e.ctrlKey;
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'range';
+  // undo / redo (leave text fields to their own undo)
+  if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
+    if (typing) return;
+    e.preventDefault();
+    if (e.key === 'y' || e.shiftKey) redo(); else undo();
+    return;
+  }
+  // tabs: Alt/Option + 1–6 (by key position, since Option changes the character on a Mac)
+  if (e.altKey && !mod && /^Digit[1-6]$/.test(e.code)) { e.preventDefault(); selectTab(+e.code.slice(5) - 1); return; }
+  if (e.key === 'Escape') { if (pick) exitPick(); return; }
+  if (typing || mod || keysDialog.open) return;
+  if (e.target === dial && e.key.startsWith('Arrow')) return;   // the dial uses arrows itself
+
+  const arrows = { ArrowLeft: [-1, 0, 'L'], ArrowRight: [1, 0, 'R'], ArrowUp: [0, -1, 'T'], ArrowDown: [0, 1, 'B'] };
+  if (arrows[e.key]) {
+    e.preventDefault();
+    const [x, y, edge] = arrows[e.key];
+    if (e.altKey) { alignEdge(edge); return; }
+    const step = e.shiftKey ? 10 : 1;
+    setState(shifted({ ...S, sx: 1, sy: 1 }, x * step, y * step));
+    return;
+  }
+  if (e.altKey) return;
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  const digit = /^Digit([1-7])$/.exec(e.code);
+  if (digit && !e.shiftKey) { e.preventDefault(); document.querySelector(`#patternList button[data-n="${digit[1]}"]`).click(); return; }
+  const act = {
+    '?': openKeys, '/': () => e.shiftKey && openKeys(),
+    r: () => stepRotation(e.shiftKey ? -1 : 1),
+    '=': () => setState({ size: clamp(S.size * (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
+    '+': () => setState({ size: clamp(S.size * (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
+    '-': () => setState({ size: clamp(S.size / (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
+    '_': () => setState({ size: clamp(S.size / 1.01, 10, 2000) }),
+    ']': () => setState({ gap: clamp(S.gap + (e.shiftKey ? 5 : 1), 0, 1000) }),
+    '}': () => setState({ gap: clamp(S.gap + 5, 0, 1000) }),
+    '[': () => setState({ gap: clamp(S.gap - (e.shiftKey ? 5 : 1), 0, 1000) }),
+    '{': () => setState({ gap: clamp(S.gap - 5, 0, 1000) }),
+    c: () => $('btnCenter').click(),
+    a: () => alignEdges(),
+    f: () => fitNearest(e.shiftKey ? 'x' : 'y'),
+    s: () => (pick ? exitPick() : enterPick()),
+    n: () => { setState({ snap: !S.snap }); flash(`Snap while dragging ${S.snap ? 'on' : 'off'}`); },
+    g: () => setState({ ghost: !S.ghost }),
+  }[key];
+  if (act) { e.preventDefault(); act(); }
 });
 
 new ResizeObserver(() => render()).observe(stage);
@@ -543,7 +681,7 @@ window.PatternStudio = {
       res.segments.map(s => `<path d="${s.d}" fill="${LOOK.fill}"/>`).join('') + '</svg>';
   },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
-  alignEdges: () => alignEdges(), alignEdge, fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
+  alignEdges: () => alignEdges(), alignEdge, undo, redo, history: () => ({ steps: hist.list.length, at: hist.i }), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
   stretchToEdges, rotations: () => allowedRotations(pattern()),
   pickShapes: ids => { pick = { ids: ids.slice(0, 2) }; render(); }, fitShapes,
   shapesInFrame: () => last.res.shapes.map(s => s.id),
@@ -552,3 +690,4 @@ window.PatternStudio = {
 syncControls();
 if (!HAD_HASH) autoFit();
 render();
+commit();

@@ -2,6 +2,19 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
+## [0.4.0] – 2026-12-03
+
+### Added
+- **Undo / redo** buttons and ⌘Z / Ctrl+Z, ⇧⌘Z / Ctrl+Y. Every change is recorded. Quick runs of changes (a slider drag, scrolling, one button that moves and resizes) count as a single step. Up to 200 steps are kept.
+- **Shift + drag** locks the move to 0°, 45° or 90°, like Adobe apps. Edge snapping pauses while Shift is held.
+- **Keyboard shortcuts:**
+  - Tabs: ⌥/Alt + 1–5.
+  - Pattern: 1–7 picks a pattern, R / ⇧R steps through the rotations, = and − resize, [ and ] change the gap.
+  - Alignment: ⌥/Alt + arrows align an edge, C centres, A aligns the nearest edges, F / ⇧F fit, S starts Fit to shapes.
+  - Toggles: N turns snapping on or off, G shows or hides the pattern beyond the zone.
+  - Nudging: the arrow keys now work wherever focus is, not only on the preview.
+- **Keyboard shortcut guide:** the keyboard button in the header, or press ?.
+
 ## [0.3.0] – 2026-12-03
 
 ### Added

@@ -12,7 +12,14 @@
   <div class="app">
     <aside class="panel">
       <header class="brand">
-        <h1>Pattern Studio</h1>
+        <div class="brand-top">
+          <h1>Pattern Studio</h1>
+          <div class="toolbar" role="toolbar" aria-label="History and help">
+            <button type="button" class="tb" id="btnUndo" title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M7 5L3 9l4 4"/><path d="M3 9h9a5 5 0 0 1 0 10h-2"/></svg></button>
+            <button type="button" class="tb" id="btnRedo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="M13 5l4 4-4 4"/><path d="M17 9H8a5 5 0 0 0 0 10h2"/></svg></button>
+            <button type="button" class="tb" id="btnKeys" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg viewBox="0 0 20 20"><rect x="2" y="5" width="16" height="10" rx="2"/><path d="M5 8h1M8 8h1M11 8h1M14 8h1M6 12h8"/></svg></button>
+          </div>
+        </div>
         <p class="sub">BSMH Associate Brand <span class="ver" id="version"></span></p>
       </header>
 
@@ -124,6 +131,10 @@
       <footer class="status" id="status" aria-live="polite"></footer>
     </main>
   </div>
+  <dialog id="keysDialog" aria-labelledby="keysTitle">
+    <div class="dlg-head"><h2 id="keysTitle">Keyboard shortcuts</h2><button type="button" class="tb" id="keysClose" aria-label="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></div>
+    <div id="keysBody"></div>
+  </dialog>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

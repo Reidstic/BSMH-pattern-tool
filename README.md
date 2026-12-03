@@ -32,6 +32,10 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 - The status bar shows which edges (T B L R) line up with the pattern, and warns about tiny edge pieces (outlined in orange on the preview) and oversized gaps.
 - The page URL stores the current settings, so a link reopens the same crop.
 
+## Undo and shortcuts
+
+Undo and redo (header buttons, ⌘Z / ⇧⌘Z, or Ctrl+Z / Ctrl+Y) cover every change. The keyboard button in the header, or the **?** key, opens the full shortcut guide. Shift + drag locks the move to 0°, 45° or 90°.
+
 ## Running locally
 
 It is a static site with no build step. Serve the folder with any static server, for example:
@@ -84,4 +88,4 @@ tools/              pattern extraction scripts
 
 ## Scripting
 
-`window.PatternStudio` exposes `get()`, `set({...})`, `svg()`, `info()`, `alignEdges()`, `fitHeight()`, `fitWidth()`, `stretchToEdges()`, `rotations()`, `pickShapes(ids)`, `fitShapes('x'|'y')` and `shapesInFrame()` for testing and automation.
+`window.PatternStudio` exposes `get()`, `set({...})`, `svg()`, `info()`, `alignEdges()`, `alignEdge('T'|'B'|'L'|'R')`, `fitHeight()`, `fitWidth()`, `undo()`, `redo()`, `stretchToEdges()`, `rotations()`, `pickShapes(ids)`, `fitShapes('x'|'y')` and `shapesInFrame()` for testing and automation.
