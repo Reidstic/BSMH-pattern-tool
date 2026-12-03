@@ -142,9 +142,7 @@ dial.addEventListener('keydown', e => {
 });
 function setRotation(a) {
   if (a === S.rotation) return;
-  const patch = { rotation: a };
-  if (isStretched()) { patch.sx = 1; patch.sy = 1; }   // stretching never survives a rotation
-  setState(patch);
+  setState({ rotation: a });
 }
 
 // ---------------- position buttons ----------------
@@ -152,8 +150,8 @@ $('ghost').onchange = e => setState({ ghost: e.target.checked });
 $('snap').onchange = e => setState({ snap: e.target.checked });
 $('btnCenter').onclick = () => { setState({ ox: pattern().anchor[0], oy: pattern().anchor[1] }); alignEdges(true, 0.03); };
 $('btnAlign').onclick = () => alignEdges();
-$('btnFitH').onclick = () => fitAxis('y');
-$('btnFitW').onclick = () => fitAxis('x');
+$('btnFitH').onclick = () => fitNearest('y');
+$('btnFitW').onclick = () => fitNearest('x');
 $('btnShapes').onclick = () => (pick ? exitPick() : enterPick());
 $('btnStretch').onclick = () => stretchToEdges();
 
@@ -256,13 +254,16 @@ function banner() {
     const parts = [];
     if (Math.abs(S.sx - 1) > 1e-6) parts.push(`${pct(S.sx)} wide`);
     if (Math.abs(S.sy - 1) > 1e-6) parts.push(`${pct(S.sy)} tall`);
-    b.innerHTML = `<span>⚠ <b>Pattern stretched</b> ${parts.join(', ')} — angles are slightly off true. Changing the rotation or pattern removes the stretch.</span><button id="unstretch">Remove stretch</button>`;
+    b.innerHTML = `<span>⚠ <b>Pattern stretched</b> ${parts.join(', ')} — angles are slightly off true. Moving, resizing or rotating the pattern removes it.</span><button id="unstretch">Remove stretch</button>`;
     $('unstretch').onclick = () => setState({ sx: 1, sy: 1 });
   } else { b.hidden = true; b.innerHTML = ''; }
 }
 
 let raf = 0;
+const CLEARS_STRETCH = ['n', 'W', 'H', 'size', 'rotation', 'ox', 'oy'];
 function setState(patch, { hash = true } = {}) {
+  // panning, resizing, rotating or changing the zone removes any stretch
+  if (!('sx' in patch) && CLEARS_STRETCH.some(k => k in patch && patch[k] !== S[k])) { patch = { ...patch, sx: 1, sy: 1 }; }
   Object.assign(S, patch);
   syncControls();
   cancelAnimationFrame(raf);
@@ -302,6 +303,7 @@ function linesAround(st, grow = 0.6) {
 
 // Nudge (no resizing) so the nearest line or corner meets an edge on each axis.
 function alignEdges(silent = false, reach = 0.08) {
+  if (isStretched()) setState({ sx: 1, sy: 1 });
   const m = maskOf(S), L = linesAround(S, 0.1);
   let dy = bestSnap(snapY(L), [m[1], m[3]], 0), dx = bestSnap(snapX(L), [m[0], m[2]], 0);
   if (dy === null || Math.abs(dy) > S.H * reach) dy = 0;
@@ -351,35 +353,48 @@ function fitAxis(axis, opts = {}) {
   return true;
 }
 
-// Stretch (≤ 3%) so lines meet all four edges.
+// The pattern line (or corner) nearest to each edge of one axis.
+function nearestPair(arr, lo, hi) {
+  if (arr.length < 2) return null;
+  const pick = t => arr.reduce((b, v) => Math.abs(v - t) < Math.abs(b - t) ? v : b, arr[0]);
+  const a = pick(lo), b = pick(hi);
+  return b - a > 1e-6 ? { a, b } : null;
+}
+
+// Stretch (≤ 3% per axis) so the lines nearest each edge move onto it.
+// The crop keeps its look: nothing jumps to a different set of lines.
 function stretchToEdges() {
   const base = { ...S, sx: 1, sy: 1 };
   const m = maskOf(base), L = linesAround(base, 0.25);
-  // keep the most promising pairs on each axis (patterns at odd angles have thousands)
-  const top = arr => arr.sort((a, b) => Math.abs(Math.log(a.ratio)) - Math.abs(Math.log(b.ratio))).slice(0, 600);
-  const ys = top(spanPairs(snapY(L), m[1], m[3], S.H / 2, 0.85, 1.2));
-  const xs = top(spanPairs(snapX(L), m[0], m[2], S.W / 2, 0.85, 1.2));
-  xs.sort((a, b) => a.ratio - b.ratio);
-  let best = null;
-  for (const y of ys) {
-    // binary search for x pairs whose ratio is within the stretch limit of this one
-    const lo = y.ratio * (1 - MAX_STRETCH), hi = y.ratio * (1 + MAX_STRETCH);
-    let a = 0, b = xs.length;
-    while (a < b) { const mid = (a + b) >> 1; if (xs[mid].ratio < lo) a = mid + 1; else b = mid; }
-    for (let i = a; i < xs.length && xs[i].ratio <= hi; i++) {
-      const x = xs[i], st = x.ratio / y.ratio;
-      const score = 4 * Math.abs(Math.log(st)) + Math.abs(Math.log(y.ratio)) + Math.abs(Math.log(x.ratio));
-      if (!best || score < best.score) best = { x, y, st, score };
-    }
+  const py = nearestPair(snapY(L), m[1], m[3]), px = nearestPair(snapX(L), m[0], m[2]);
+  if (!py || !px) { flash('This rotation has no lines to stretch to on one of the axes.'); return; }
+  const ry = (m[3] - m[1]) / (py.b - py.a), rx = (m[2] - m[0]) / (px.b - px.a);
+  // share the change: a uniform resize plus the smallest possible stretch on each axis
+  const g = Math.sqrt(rx * ry), sx = rx / g, sy = ry / g;
+  if (Math.abs(sx - 1) > MAX_STRETCH || Math.abs(sy - 1) > MAX_STRETCH) {
+    flash(`The lines nearest the edges would need ${(Math.abs(rx / ry - 1) * 100).toFixed(1)}% of stretch (limit ${MAX_STRETCH * 200}%). Move or resize the pattern closer first.`);
+    return;
   }
-  if (!best) { flash(`Nothing close enough — the pattern would need more than ${MAX_STRETCH * 100}% stretch. Try resizing or moving it first.`); return; }
-  // scale uniformly to fit the height, then stretch the width the rest of the way
-  const size = S.size * best.y.ratio;
-  const cx = S.W / 2;
-  const landedX = cx + (best.x.a - cx) * best.x.ratio;
-  const next = { ...S, size, sx: best.st, sy: 1 };
-  setState({ size, sx: best.st, sy: 1, ...shifted(next, m[0] - landedX, best.y.shift) });
-  if (Math.abs(best.st - 1) < 1e-6) flash('Lines already meet all four edges — no stretch needed.');
+  if (Math.abs(rx - 1) < 1e-9 && Math.abs(ry - 1) < 1e-9) { flash('Lines already meet all four edges — no stretch needed.'); return; }
+  const size = S.size * g;
+  const cx = S.W / 2, cy = S.H / 2;
+  const dx = m[0] - (cx + (px.a - cx) * rx), dy = m[1] - (cy + (py.a - cy) * ry);
+  const next = { ...S, size, sx, sy };
+  setState({ size, sx, sy, ...shifted(next, dx, dy) });
+}
+
+// Fit buttons: resize slightly so the lines nearest the two edges meet them.
+function fitNearest(axis) {
+  if (isStretched()) setState({ sx: 1, sy: 1 });
+  const m = maskOf(S), L = linesAround(S, 0.25);
+  const lo = axis === 'y' ? m[1] : m[0], hi = axis === 'y' ? m[3] : m[2];
+  const pr = nearestPair(axis === 'y' ? snapY(L) : snapX(L), lo, hi);
+  const ratio = pr ? (hi - lo) / (pr.b - pr.a) : 0;
+  if (!pr || ratio < 0.7 || ratio > 1.45) { flash('No nearby fit at this size — try resizing first.'); return; }
+  const c = axis === 'y' ? S.H / 2 : S.W / 2;
+  const d = lo - (c + (pr.a - c) * ratio);
+  const size = S.size * ratio;
+  setState({ size, ...shifted({ ...S, size }, axis === 'x' ? d : 0, axis === 'y' ? d : 0) });
 }
 
 // Start each pattern from a clean crop centred on its main shape: try fitting
@@ -405,6 +420,7 @@ function togglePick(id) {
   render();
 }
 function fitShapes(axis) {
+  if (isStretched()) setState({ sx: 1, sy: 1 });
   const shapes = last.res.shapes.filter(s => pick.ids.includes(s.id));
   if (!shapes.length) return;
   const k = axis === 'y' ? 1 : 0;
@@ -430,7 +446,7 @@ function flash(msg) {
 let drag = null;
 stage.addEventListener('pointerdown', e => {
   stage.setPointerCapture(e.pointerId); stage.classList.add('dragging'); stage.focus();
-  drag = { x: e.clientX, y: e.clientY, st: { ...S }, moved: false, target: e.target, lines: S.snap ? linesAround(S, 0.6) : null };
+  drag = { x: e.clientX, y: e.clientY, st: { ...S, sx: 1, sy: 1 }, moved: false, target: e.target, lines: S.snap ? linesAround(S, 0.6) : null };
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) return;
@@ -466,7 +482,7 @@ stage.addEventListener('wheel', e => {
   const r = stage.getBoundingClientRect();
   const zx = (e.clientX - r.left - viewFit.x0) / viewFit.v, zy = (e.clientY - r.top - viewFit.y0) / viewFit.v;
   const p = makeTransform(engineState()).inv(zx, zy);
-  const nxt = { ...S, size };
+  const nxt = { ...S, size, sx: 1, sy: 1 };
   const q = makeTransform(engineState(nxt)).inv(zx, zy);
   setState({ size, ox: S.ox + p[0] - q[0], oy: S.oy + p[1] - q[1] });
 }, { passive: false });
@@ -477,7 +493,7 @@ stage.addEventListener('keydown', e => {
   if (!k) return;
   e.preventDefault();
   const step = (e.shiftKey ? 10 : 1);
-  setState(shifted(S, k[0] * step, k[1] * step));
+  setState(shifted({ ...S, sx: 1, sy: 1 }, k[0] * step, k[1] * step));
 });
 
 new ResizeObserver(() => render()).observe(stage);
@@ -514,7 +530,7 @@ window.PatternStudio = {
       res.segments.map(s => `<path d="${s.d}" fill="${LOOK.fill}"/>`).join('') + '</svg>';
   },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
-  alignEdges: () => alignEdges(), fitHeight: () => fitAxis('y'), fitWidth: () => fitAxis('x'),
+  alignEdges: () => alignEdges(), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
   stretchToEdges, rotations: () => allowedRotations(pattern()),
   pickShapes: ids => { pick = { ids: ids.slice(0, 2) }; render(); }, fitShapes,
   shapesInFrame: () => last.res.shapes.map(s => s.id),

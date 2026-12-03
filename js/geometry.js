@@ -158,45 +158,47 @@ export function mergePieces(pieces) {
       g.segs.push([Math.min(t0, t1), Math.max(t0, t1), s]);
     }
   }
-  const edges = [];
+  // keep every elementary interval as its own edge (so touching shapes stay
+  // separate); collinear points are removed afterwards
+  const segs = [];
+  const P = (g, t) => [g.ux * t - g.uy * g.off, g.uy * t + g.ux * g.off];
   for (const g of groups) {
     const raw = g.segs.flatMap(s => [s[0], s[1]]).sort((a, b) => a - b);
     const ts = [];
     for (const t of raw) if (!ts.length || t - ts[ts.length - 1] > 1e-6) ts.push(t);
-    // snap segment ends onto the merged breakpoints
     const snap = t => ts.reduce((b, v) => Math.abs(v - t) < Math.abs(b - t) ? v : b, ts[0]);
     for (const s of g.segs) { s[0] = snap(s[0]); s[1] = snap(s[1]); }
-    let run = null;
-    const flush = () => { if (run) edges.push(run); run = null; };
     for (let k = 0; k < ts.length - 1; k++) {
       const m = (ts[k] + ts[k + 1]) / 2;
       let w = 0;
       for (const s of g.segs) if (s[0] < m && m < s[1]) w += s[2];
-      if (w === 0) { flush(); continue; }
-      const sg = w > 0 ? 1 : -1;
-      if (run && run.sg === sg && Math.abs(run.t1 - ts[k]) < 1e-6) run.t1 = ts[k + 1];
-      else { flush(); run = { g, sg, t0: ts[k], t1: ts[k + 1] }; }
+      if (w === 0) continue;
+      const a = P(g, ts[k]), b = P(g, ts[k + 1]);
+      segs.push(w > 0 ? { a, b, used: false } : { a: b, b: a, used: false });
     }
-    flush();
   }
-  const P = (g, t) => [g.ux * t - g.uy * g.off, g.uy * t + g.ux * g.off];
-  const segs = edges.map(e => ({
-    a: e.sg > 0 ? P(e.g, e.t0) : P(e.g, e.t1),
-    b: e.sg > 0 ? P(e.g, e.t1) : P(e.g, e.t0),
-    used: false,
-  }));
   const near = (p, q) => Math.abs(p[0] - q[0]) < 1e-4 && Math.abs(p[1] - q[1]) < 1e-4;
   const loops = [];
   for (const e of segs) {
     if (e.used) continue;
     const loop = [];
     let cur = e, guard = 0;
-    while (cur && !cur.used && guard++ < 10000) {
+    while (cur && !cur.used && guard++ < 100000) {
       cur.used = true; loop.push(cur.a);
-      cur = segs.find(x => !x.used && near(x.a, cur.b));
+      // where several edges leave one point (shapes touching at a corner),
+      // take the sharpest left turn so each loop stays a simple polygon
+      const dx = cur.b[0] - cur.a[0], dy = cur.b[1] - cur.a[1];
+      let best = null, bestTurn = -Infinity;
+      for (const x of segs) {
+        if (x.used || !near(x.a, cur.b)) continue;
+        const ex = x.b[0] - x.a[0], ey = x.b[1] - x.a[1];
+        const turn = Math.atan2(cross(dx, dy, ex, ey), dx * ex + dy * ey);
+        if (turn > bestTurn) { bestTurn = turn; best = x; }
+      }
+      cur = best;
     }
-    const c = cleanPoly(loop);
-    if (c.length >= 3 && Math.abs(signedArea(c)) > 1e-6) loops.push(c);
+    const c = cleanPoly(loop, 1e-4);
+    if (c.length >= 3 && signedArea(c) > 1e-6) loops.push(c);
   }
   return loops;
 }
@@ -293,7 +295,7 @@ function insetConcave(p, d) {
       }
       q = clipHalfPlane(q, -e.nx, -e.ny, c);
     }
-    q = cleanPoly(q);
+    q = cleanPoly(q, 1e-5);
     if (q.length >= 3 && signedArea(q) > 1e-9) pieces.push(q);
   });
   if (!pieces.length) return [];
@@ -309,7 +311,37 @@ export function inset(p, d) {
 // ---------- round corners ----------
 // Returns an SVG path string. Every corner gets radius r (clamped so two
 // neighbouring corners never overlap on one edge, as Illustrator does).
+// Remove edges far shorter than the corner radius (e.g. where a crop edge
+// lands a hair away from a corner) by extending the neighbouring edges to
+// meet. Left in, they would squash the rounding of both corners to nothing.
+function dropTinyEdges(p, minLen) {
+  p = cleanPoly(p, 1e-3);
+  for (let guard = 0; guard < 50 && p.length > 3; guard++) {
+    const n = p.length;
+    let k = -1, shortest = minLen;
+    for (let i = 0; i < n; i++) {
+      const a = p[i], b = p[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < shortest) { shortest = L; k = i; }
+    }
+    if (k < 0) break;
+    const A0 = p[(k + n - 1) % n], A = p[k], B = p[(k + 1) % n], B1 = p[(k + 2) % n];
+    const d1 = [A[0] - A0[0], A[1] - A0[1]], d2 = [B1[0] - B[0], B1[1] - B[1]];
+    const den = cross(d1[0], d1[1], d2[0], d2[1]);
+    let X = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    if (Math.abs(den) > 1e-12) {
+      const t = cross(B[0] - A[0], B[1] - A[1], d2[0], d2[1]) / den;
+      const Y = [A[0] + t * d1[0], A[1] + t * d1[1]];
+      if (Math.hypot(Y[0] - A[0], Y[1] - A[1]) < minLen * 4) X = Y;
+    }
+    const drop = (k + 1) % n;
+    p = p.map((v, i) => (i === k ? X : v)).filter((_, i) => i !== drop);
+    p = cleanPoly(p, 1e-3);
+  }
+  return p;
+}
+
 export function roundedPath(p, r, fmt = v => +v.toFixed(3)) {
+  p = dropTinyEdges(p, Math.max(0.05, r * 0.15));
   const n = p.length;
   const corners = [];
   for (let i = 0; i < n; i++) {

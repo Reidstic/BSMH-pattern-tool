@@ -27,9 +27,9 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 - **Position:** drag the preview. With **Snap** on, pattern lines and corners click onto the crop edges.
   - **Align edges** nudges the pattern so the nearest line or corner meets an edge on each axis, without resizing.
   - **Center pattern** centres the pattern's main shape.
-  - **Fit top & bottom** and **Fit left & right** resize slightly so lines meet both opposite edges.
+  - **Fit top & bottom** and **Fit left & right** resize slightly so the lines nearest those two edges meet them.
   - **Fit to shapes** fills the zone with one or two shapes you click.
-  - **Stretch to all edges** stretches the pattern by up to 3% so lines meet all four edges. It warns while active and is removed when the rotation or pattern changes.
+  - **Stretch to all edges** moves the lines nearest each edge onto it, using a tiny resize plus at most 3% stretch per axis, so the crop keeps its look. It warns while active and is removed by any move, resize, rotation or zone change.
 - The status bar shows which edges (T B L R) line up with the pattern, and warns about tiny edge pieces (outlined in orange on the preview) and oversized gaps.
 - The page URL stores the current settings, so a link reopens the same crop.
 

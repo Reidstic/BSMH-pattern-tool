@@ -2,6 +2,17 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
+## [0.2.2] – 2026-12-03
+
+### Fixed
+- Chevron corners (pattern 04) weren't rounded when the chevron wasn't cut by the crop. Corners are no longer blocked by near-duplicate points.
+- A shape could disappear when the crop edge ran exactly through one of its corners (seen after **Stretch to all edges**). Shapes that touch at a single point are now kept as separate pieces.
+
+### Changed
+- **Stretch to all edges** keeps your crop. It moves the lines already nearest each edge onto that edge, sharing the change between a tiny resize and the smallest possible stretch on each axis, rather than jumping to a different set of lines. If those lines would need more than 3% stretch on an axis, it says so instead.
+- **Fit top & bottom** and **Fit left & right** also use the lines nearest the edges, so they no longer jump.
+- Moving, resizing, rotating or changing the zone now removes the stretch.
+
 ## [0.2.1] – 2026-12-03
 
 ### Fixed
