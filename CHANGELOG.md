@@ -2,6 +2,22 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
+## [0.3.0] – 2026-12-03
+
+### Added
+- **Alignment** section (replaces Position) with a direction pad:
+  - The four arrows move the pattern so the line or corner nearest that edge lines up with it.
+  - The centre button centres the pattern's main shape.
+- **Align nearest edges** is now labelled and explained: it lines up the closest edge on each axis, without resizing.
+- Messages show as a floating notice over the preview. Before, they briefly replaced the status bar and were easy to miss.
+
+### Changed
+- Banners (Fit to shapes, stretch warning) now float over the preview instead of shrinking the design area.
+- Pattern thumbnails: the selected outline stays blue on hover, and the hover outline uses BS Blue 200. Buttons use BS Blue 200/300 on hover. Warnings use the Orange accent tints.
+
+### Removed
+- The **Stretch to all edges** button. Older links with a stretch still open, show the stretch banner, and can remove it.
+
 ## [0.2.2] – 2026-12-03
 
 ### Fixed

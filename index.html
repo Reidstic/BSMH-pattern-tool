@@ -72,17 +72,29 @@
         </section>
 
         <section class="group">
-          <h2>Position</h2>
+          <h2>Alignment</h2>
           <p class="hint">Drag the preview to move the pattern. Arrow keys nudge (Shift for bigger steps).</p>
-          <label class="check"><input type="checkbox" id="snap" checked> Snap pattern lines to the edges</label>
-          <div class="btns">
-            <button id="btnAlign" type="button" title="Nudge the pattern so the nearest lines or corners meet the edges">Align edges</button>
-            <button id="btnCenter" type="button" title="Centre the pattern's main shape in the zone">Center pattern</button>
-            <button id="btnFitH" type="button" title="Resize slightly so lines meet both top and bottom">Fit top &amp; bottom</button>
-            <button id="btnFitW" type="button" title="Resize slightly so lines meet both left and right">Fit left &amp; right</button>
-            <button id="btnShapes" type="button" title="Pick one or two shapes to fill the zone edge to edge">Fit to shapes…</button>
-            <button id="btnStretch" type="button" title="Stretch very slightly so lines meet all four edges">Stretch to all edges</button>
+          <label class="check"><input type="checkbox" id="snap" checked> Snap pattern lines to the edges while dragging</label>
+
+          <div class="align-grid">
+            <div class="dpad" role="group" aria-label="Align to one edge">
+              <button type="button" class="dp up" data-edge="T" title="Move the pattern so the line nearest the top edge meets it" aria-label="Align top edge"><svg viewBox="0 0 20 20"><path d="M4 3h12M10 17V7M6 11l4-4 4 4"/></svg></button>
+              <button type="button" class="dp left" data-edge="L" title="Move the pattern so the line nearest the left edge meets it" aria-label="Align left edge"><svg viewBox="0 0 20 20"><path d="M3 4v12M17 10H7M11 6l-4 4 4 4"/></svg></button>
+              <button type="button" class="dp mid" id="btnCenter" title="Centre the pattern's main shape in the zone" aria-label="Center pattern"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.2"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3"/></svg></button>
+              <button type="button" class="dp right" data-edge="R" title="Move the pattern so the line nearest the right edge meets it" aria-label="Align right edge"><svg viewBox="0 0 20 20"><path d="M17 4v12M3 10h10M9 6l4 4-4 4"/></svg></button>
+              <button type="button" class="dp down" data-edge="B" title="Move the pattern so the line nearest the bottom edge meets it" aria-label="Align bottom edge"><svg viewBox="0 0 20 20"><path d="M4 17h12M10 3v10M6 9l4 4 4-4"/></svg></button>
+            </div>
+            <div class="fit-col">
+              <button id="btnFitH" type="button" title="Resize slightly so the lines nearest the top and bottom meet both edges">Fit top &amp; bottom</button>
+              <button id="btnFitW" type="button" title="Resize slightly so the lines nearest the left and right meet both edges">Fit left &amp; right</button>
+              <button id="btnShapes" type="button" title="Pick one or two shapes to fill the zone edge to edge">Fit to shapes…</button>
+            </div>
           </div>
+          <p class="hint">Arrows line the nearest pattern line up with that edge. The centre button centres the pattern's main shape. The fit buttons resize slightly so lines meet both opposite edges.</p>
+
+          <button id="btnAlign" type="button" class="wide" title="Align the nearest edge on each axis">Align nearest edges</button>
+          <p class="hint">Moves the pattern (without resizing) so the closest line meets an edge on each axis — up to two edges, one horizontal and one vertical. Use a fit button to get both opposite edges.</p>
+
           <label class="check"><input type="checkbox" id="ghost" checked> Show the pattern beyond the zone</label>
         </section>
       </div>
@@ -102,9 +114,12 @@
     </aside>
 
     <main class="stage-wrap">
-      <div class="banner" id="banner" hidden></div>
       <div class="stage" id="stage" tabindex="0" aria-label="Pattern preview. Drag to move, scroll to resize.">
         <svg id="view" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+      <div class="overlay">
+        <div class="banner" id="banner" hidden></div>
+        <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
       </div>
       <footer class="status" id="status" aria-live="polite"></footer>
     </main>

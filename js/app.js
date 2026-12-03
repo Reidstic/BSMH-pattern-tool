@@ -153,7 +153,7 @@ $('btnAlign').onclick = () => alignEdges();
 $('btnFitH').onclick = () => fitNearest('y');
 $('btnFitW').onclick = () => fitNearest('x');
 $('btnShapes').onclick = () => (pick ? exitPick() : enterPick());
-$('btnStretch').onclick = () => stretchToEdges();
+document.querySelectorAll('.dp[data-edge]').forEach(b => { b.onclick = () => alignEdge(b.dataset.edge); });
 
 function syncControls() {
   document.querySelectorAll('#patternList button').forEach(b => b.setAttribute('aria-checked', +b.dataset.n === S.n));
@@ -312,6 +312,18 @@ function alignEdges(silent = false, reach = 0.08) {
   setState(shifted(S, dx, dy));
 }
 
+// Move the pattern (no resizing) so the line or corner nearest one edge meets it.
+function alignEdge(edge) {
+  if (isStretched()) setState({ sx: 1, sy: 1 });
+  const m = maskOf(S), L = linesAround(S, 0.5);
+  const target = { T: m[1], B: m[3], L: m[0], R: m[2] }[edge];
+  const arr = edge === 'T' || edge === 'B' ? snapY(L) : snapX(L);
+  const d = bestSnap(arr, [target], 0);
+  if (d === null) { flash('No pattern lines run that way at this rotation.'); return; }
+  if (Math.abs(d) < 1e-6) { flash('That edge already lines up.'); return; }
+  setState(shifted(S, edge === 'L' || edge === 'R' ? d : 0, edge === 'T' || edge === 'B' ? d : 0));
+}
+
 // Pairs of lines that could span [lo, hi] after scaling about c by `ratio`.
 function spanPairs(arr, lo, hi, c, minR, maxR) {
   const out = [];
@@ -438,8 +450,9 @@ function fitShapes(axis) {
 
 let flashT = 0;
 function flash(msg) {
-  const el = $('status');
-  el.innerHTML = `<b>${msg}</b>`; clearTimeout(flashT); flashT = setTimeout(() => status(last.res), 2600);
+  const t = $('toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(flashT); flashT = setTimeout(() => { t.hidden = true; }, 3200);
 }
 
 // ---------------- interaction ----------------
@@ -530,7 +543,7 @@ window.PatternStudio = {
       res.segments.map(s => `<path d="${s.d}" fill="${LOOK.fill}"/>`).join('') + '</svg>';
   },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
-  alignEdges: () => alignEdges(), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
+  alignEdges: () => alignEdges(), alignEdge, fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
   stretchToEdges, rotations: () => allowedRotations(pattern()),
   pickShapes: ids => { pick = { ids: ids.slice(0, 2) }; render(); }, fitShapes,
   shapesInFrame: () => last.res.shapes.map(s => s.id),
