@@ -41,7 +41,8 @@ const isStretched = (st = S) => Math.abs(st.sx - 1) > 1e-6 || Math.abs(st.sy - 1
 
 let viewFit = { v: 1, x0: 0, y0: 0 };
 let last = null;
-let pick = null;           // shape-fit mode: { ids: [] } or null
+let pick = null;           // shape picking: { mode: 'fit' | 'center', ids: [] } or null
+let hoverId = null, lastHover = null;
 
 // ---------------- tabs ----------------
 const TABS = [...document.querySelectorAll('.tabs [role=tab]')];
@@ -222,7 +223,10 @@ function render() {
     html += `<g fill="rgba(0,51,160,.18)" stroke="#0033A0" stroke-width="${2.5 * px}" pointer-events="none">` +
       sel.map(s => `<polygon points="${s.poly.map(p => p.join(',')).join(' ')}"/>`).join('') + '</g>';
   }
+  html += `<g id="hoverLayer" fill="rgba(0,51,160,.12)" stroke="#93A9D7" stroke-width="${2 * px}" pointer-events="none"></g>`;
   view.innerHTML = html;
+  hoverId = null; drawHover(lastHover);
+  stage.classList.toggle('picking', !!pick);
   status(res);
   gapHint(res);
   banner();
@@ -527,6 +531,16 @@ function autoFit() {
 }
 
 // ---------------- fit to shapes ----------------
+// While picking shapes, outline the shape under the pointer.
+function drawHover(id) {
+  lastHover = id;
+  const layer = document.getElementById('hoverLayer');
+  if (!layer || id === hoverId) return;
+  hoverId = id;
+  const sh = pick && id && !(pick.ids || []).includes(id) && last.res.shapes.find(s => s.id === id);
+  layer.innerHTML = sh ? `<polygon points="${sh.poly.map(p => p.join(',')).join(' ')}"/>` : '';
+}
+
 function enterPick(mode = 'fit') { pick = { mode, ids: [] }; syncControls(); render(); }
 function exitPick() { if (!pick) return; pick = null; syncControls(); render(); }
 function togglePick(id) {
@@ -581,7 +595,10 @@ stage.addEventListener('pointerdown', e => {
   drag = { x: e.clientX, y: e.clientY, st: { ...S, sx: 1, sy: 1 }, moved: false, target: e.target, lines: linesAround(S, 0.6) };
 });
 stage.addEventListener('pointermove', e => {
-  if (!drag) return;
+  if (!drag) {
+    if (pick) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
+    return;
+  }
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
   drag.moved = true;
   let dx = (e.clientX - drag.x) / viewFit.v, dy = (e.clientY - drag.y) / viewFit.v;
@@ -616,6 +633,7 @@ const endDrag = () => {
   if (d.moved) { writeHash(); commit(); }
 };
 stage.addEventListener('pointerup', endDrag);
+stage.addEventListener('pointerleave', () => { if (pick) drawHover(null); });
 stage.addEventListener('pointercancel', endDrag);
 
 stage.addEventListener('wheel', e => {

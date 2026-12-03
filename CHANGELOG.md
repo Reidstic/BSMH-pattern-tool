@@ -2,7 +2,27 @@
 
 All notable changes to BSMH Pattern Studio. Versions follow [semver](https://semver.org); `1.0.0` will be the delivered build.
 
-## [0.5.0] – 2026-12-03
+**Version plan.** Each tab is a milestone (the minor number). Every change while building a milestone is a patch release.
+
+| Version | Milestone |
+|---|---|
+| 0.1.x | Pattern tab: geometry, crop, gap, size, rotation, alignment |
+| 0.2.x | Color tab |
+| 0.3.x | Photo tab |
+| 0.4.x | Text tab |
+| 0.5.x | Export tab |
+| 0.6.x | Motion tab |
+| 0.7.x+ | Polish, client feedback, hand-off prep |
+| 1.0.0 | Delivered build |
+
+Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
+
+## [0.1.9] – 2026-12-03
+
+### Added
+- **Fit to shapes** and **Center on shape** outline the shape under the pointer before you click, and the pointer changes to a hand.
+
+## [0.1.8] – 2026-12-03
 
 ### Added
 - **Center on shape** (button, or ⇧C): click any shape and the crop centres on it, without resizing.
@@ -11,7 +31,7 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 - The uncut pattern beyond the zone always shows on the Pattern tab and is hidden on the other tabs. The setting and the G shortcut are gone.
 - Edge snapping while dragging is always on. The setting and the N shortcut are gone. Hold Shift to drag freely in a locked direction.
 
-## [0.4.2] – 2026-12-03
+## [0.1.7] – 2026-12-03
 
 ### Changed
 - **Align nearest edges** can now resize slightly (up to about 15%) when that gets more edges to line up. It works from the lines already nearest each edge, so the crop keeps its look, and it never stretches. It usually gets three edges. All four only happens when the pattern's proportions allow it.
@@ -19,7 +39,7 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 ### Fixed
 - **Shift + drag:** the direction locks once you've moved a few pixels and stays locked until you let go of Shift.
 
-## [0.4.1] – 2026-12-03
+## [0.1.6] – 2026-12-03
 
 ### Changed
 - The header (title, version, undo/redo, shortcuts and tabs) stays at the top while the panel scrolls.
@@ -30,7 +50,7 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 ### Fixed
 - The swatch outline (hover and selected) could look thicker along the top edge, notably in Safari. The outline is now drawn outside the swatch artwork so it's even on all sides.
 
-## [0.4.0] – 2026-12-03
+## [0.1.5] – 2026-12-03
 
 ### Added
 - **Undo / redo** buttons and ⌘Z / Ctrl+Z, ⇧⌘Z / Ctrl+Y. Every change is recorded. Quick runs of changes (a slider drag, scrolling, one button that moves and resizes) count as a single step. Up to 200 steps are kept.
@@ -43,7 +63,7 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
   - Nudging: the arrow keys now work wherever focus is, not only on the preview.
 - **Keyboard shortcut guide:** the keyboard button in the header, or press ?.
 
-## [0.3.0] – 2026-12-03
+## [0.1.4] – 2026-12-03
 
 ### Added
 - **Alignment** section (replaces Position) with a direction pad:
@@ -59,7 +79,7 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 ### Removed
 - The **Stretch to all edges** button. Older links with a stretch still open, show the stretch banner, and can remove it.
 
-## [0.2.2] – 2026-12-03
+## [0.1.3] – 2026-12-03
 
 ### Fixed
 - Chevron corners (pattern 04) weren't rounded when the chevron wasn't cut by the crop. Corners are no longer blocked by near-duplicate points.
@@ -70,12 +90,12 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 - **Fit top & bottom** and **Fit left & right** also use the lines nearest the edges, so they no longer jump.
 - Moving, resizing, rotating or changing the zone now removes the stretch.
 
-## [0.2.1] – 2026-12-03
+## [0.1.2] – 2026-12-03
 
 ### Fixed
 - Pattern 04: when the crop cut a chevron close to its inside corner, part of the shape could poke past the margin. V-shaped (concave) shapes are now offset by splitting them along the inside corner, offsetting each convex part, and joining them back together. This also handles a shape that pinches off into two pieces.
 
-## [0.2.0] – 2026-12-03
+## [0.1.1] – 2026-12-03
 
 ### Added
 - Tabs for the steps of the workflow: Pattern, Color, Photo, Text and Export. Only Pattern works so far.

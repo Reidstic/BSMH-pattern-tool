@@ -15,7 +15,7 @@ The result has equal gaps between shapes, an outer margin equal to the gap, and 
 
 `0.x` versions are work in progress. `1.0.0` is the build delivered to the client. See [CHANGELOG.md](CHANGELOG.md).
 
-The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Only the Pattern tab works so far (0.2.0).
+The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Only the Pattern tab works so far (0.1.x).
 
 ## Using it
 
@@ -53,13 +53,22 @@ GitHub Pages serves the `main` branch root (Settings → Pages → Deploy from a
 
 ## Versioning
 
-[Semantic versioning](https://semver.org). Each change gets:
+[Semantic versioning](https://semver.org), with each tab as a milestone:
+
+- **0.1.x** Pattern
+- **0.2.x** Color
+- **0.3.x** Photo
+- **0.4.x** Text
+- **0.5.x** Export
+- **0.6.x** Motion
+- **0.7.x+** polish and client feedback
+- **1.0.0** the delivered build
+
+Every change within a milestone is a patch bump (0.1.8 → 0.1.9). Each change gets:
 
 - a version bump in `js/version.js` (shown in the tool's header)
 - an entry in `CHANGELOG.md`
-- a GitHub release with a matching tag (`v0.1.0`, …), created on GitHub from `main`
-
-Minor (`0.2.0`) for new features, patch (`0.2.1`) for fixes.
+- optionally, a GitHub release with a matching tag, created on GitHub from `main` (for example, at the end of each milestone)
 
 ## How the patterns are built
 
