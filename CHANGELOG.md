@@ -17,6 +17,13 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.2.4] – 2026-12-04
+
+### Changed
+- Status bar: thin dividers between groups, and the tint mix reads as
+  "Tints ■ 100 21% ■ 200 36% ■ 300 43%" with bold percentages and more
+  spacing.
+
 ## [0.2.3] – 2026-12-04
 
 ### Added

@@ -847,7 +847,7 @@ function colorStatus(res) {
   const pct = t => Math.round(cnt[t] / n * 100);
   $('status').innerHTML =
     `<span><b>${items.length}</b> shapes</span><span>${COL.STYLES[S.cs].label}</span>` +
-    (S.cs === 'gray' ? '' : `<span>100 · ${pct(1)}% / 200 · ${pct(2)}% / 300 · ${pct(3)}%</span>`) +
+    (S.cs === 'gray' ? '' : `<span class="mix" title="Share of shapes in each tint">Tints${[1, 2, 3].map(t => `<span class="mix-item"><i class="t${t}"></i>${t}00 <b>${pct(t)}%</b></span>`).join('')}</span>`) +
     (cf.tint ? `<span class="warn" title="Outlined in orange. Try Randomize, or pick a different tint.">⚠ ${cf.tint} share a tint with a neighbour</span>` : '') +
     (cf.same ? `<span class="warn" title="Outlined in orange. In harmony patterns neighbours should use different colors.">⚠ ${cf.same} share a color with a neighbour</span>` : '') +
     (cf.repeat ? `<span class="warn" title="Outlined in orange. Each color's 100 tint should appear only once per design.">⚠ ${cf.repeat} repeat a 100 tint</span>` : '');

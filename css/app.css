@@ -76,6 +76,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, .stage:focus-vi
 
 .status { display: flex; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; height: 44px; flex: none; box-sizing: border-box; gap: 14px; align-items: center; padding: 0 18px; font-size: 12px; color: var(--gray100); border-top: 1px solid var(--line); background: #fff; }
 .status .edges { display: inline-flex; gap: 4px; }
+/* vertical rules between the status groups */
+.status > span + span:not(.warn) { border-left: 1px solid var(--gray200); padding-left: 14px; }
+.status .mix { display: inline-flex; align-items: center; gap: 14px; }
+.status .mix-item { display: inline-flex; align-items: center; gap: 5px; }
+.status .mix-item i { width: 9px; height: 9px; border-radius: 2px; background: var(--blue); }
+.status .mix-item i.t2 { background: var(--blue200); }
+.status .mix-item i.t3 { background: var(--blue300); }
 .status .edge { padding: 2px 7px; border-radius: 4px; background: var(--gray300); color: var(--gray100); font-weight: 700; }
 .status .edge.on { background: var(--green); color: #fff; }
 .status b { color: var(--ink); font-weight: 700; }
