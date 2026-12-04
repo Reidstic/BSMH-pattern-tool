@@ -17,6 +17,13 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.3.2] – 2026-12-04
+
+### Changed
+- Effective resolution always shows in ppi. Digital uses the usual 72 ppi
+  screen basis: a photo at its real size is 72 ppi, scaled to half size it's
+  144 ppi (what a 2× PNG needs).
+
 ## [0.3.1] – 2026-12-04
 
 ### Added

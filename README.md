@@ -48,8 +48,8 @@ There are four styles, as in the guidelines (§3.7):
 - Click a shape, or Shift-click touching shapes, then **Add photo…** (or drop an image file onto a shape). One photo can only cover shapes that touch each other.
 - The photo always fills its shapes completely. Drag to move it, scroll or use the slider to zoom (100–400%). It can never be moved far enough to leave a gap.
 - **Focus points (up to 3):** click the most important parts of the photo, like faces. The photo is moved so every point sits as comfortably as possible inside the shapes (Re-frame does it again after manual moves), and the tool warns when a point falls in a gap, outside the shapes, or close to a shape's edge.
-- The selected photo shows its effective resolution: ppi at print size in Print mode, image pixels per output pixel in Digital mode.
-- **Resolution warnings:** pixel zones warn when a photo is enlarged past its real size; inch zones warn below 150 ppi at print size (aim for 300).
+- The selected photo shows its effective resolution: in ppi. In Print it's pixels per printed inch (aim for 300, at least 150). In Digital it's on the usual 72 ppi screen basis: a photo at its real size is 72 ppi, and a 2× PNG needs 144.
+- **Resolution warnings:** Digital warns below 72 ppi (the photo enlarged past its real size); inch zones warn below 150 ppi at print size (aim for 300).
 - Shapes holding a photo are left out of the color rules and Randomize. They keep a color underneath, which comes back if the photo is deleted.
 - No photo treatments (black and white, duotone, tints): photos are used as they are.
 - Photos are saved in this browser (IndexedDB), not in the page link. Switching to another pattern leaves them in the list, unplaced.

@@ -177,8 +177,11 @@ export function frame(photo, segments) {
 }
 
 // Effective resolution of a placed photo. unit: 'px' or 'in'.
+// Both are ppi: in Print, image pixels per printed inch; in Digital, on the
+// usual 72 ppi screen basis (a photo shown at its real size is 72 ppi, at half
+// size 144 ppi, which a 2x PNG needs to stay sharp).
 export function resolution(pl, unit) {
-  return unit === 'in' ? { ppi: 72 / pl.s } : { ratio: 1 / pl.s };
+  return { ppi: 72 / pl.s, ratio: 1 / pl.s };
 }
 
 // Things worth a second look. unit: 'px' or 'in' (engine units are points).
@@ -188,7 +191,7 @@ export function checks(photo, pl, unit) {
   const r = resolution(pl, unit);
   if (unit === 'in') {
     if (r.ppi < 150) out.push({ kind: 'res', text: `Low resolution: ${Math.round(r.ppi)} ppi at print size (aim for 300, at least 150)` });
-  } else if (r.ratio < 1) out.push({ kind: 'res', text: `Low resolution: enlarged ${Math.round(100 / r.ratio)}%, may look soft` });
+  } else if (r.ppi < 72) out.push({ kind: 'res', text: `Low resolution: ${Math.round(r.ppi)} ppi (needs 72 for 1×, 144 for 2×), may look soft` });
   const pts = photo.focus || [];
   const many = pts.length > 1;
   pts.forEach((f, i) => {

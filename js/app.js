@@ -1112,7 +1112,7 @@ function syncPhotoPanel() {
       const r = PH.resolution(x.pl, S.unit);
       $('photoRes').innerHTML = S.unit === 'in'
         ? `Effective resolution <b>${Math.round(r.ppi)} ppi</b> at print size`
-        : `Effective resolution <b>${r.ratio.toFixed(2)}×</b> (image pixels per pixel) · ${r.ratio >= 2 ? 'sharp at 1× and 2×' : r.ratio >= 1 ? 'sharp at 1×, soft at 2×' : 'soft at 1×'}`;
+        : `Effective resolution <b>${Math.round(r.ppi)} ppi</b> · ${r.ppi >= 143.5 ? 'sharp at 1× and 2×' : r.ppi >= 71.5 ? 'sharp at 1×, soft at 2× (needs 144)' : 'soft at 1× (needs 72)'}`;
     } else $('photoRes').textContent = '';
     const cks = x ? PH.checks(act, x.pl, S.unit) : [];
     $('photoWarn').innerHTML = cks.map(c => `<li class="${c.kind === 'nofocus' ? 'info' : ''}">${c.kind === 'nofocus' ? '' : '⚠ '}${c.text}</li>`).join('');
