@@ -27,6 +27,8 @@ const PRESETS = [
 // Preview colours for now; real colour comes with the Color tab.
 const LOOK = { bg: '#EAEAEA', fill: '#FFFFFF' };   // swatches and thumbnails
 
+// (defined before S below: readHash runs at startup and needs it)
+const decMap = v => Object.fromEntries((v || '').split(',').filter(Boolean).map(x => x.split('~')).filter(([id, c]) => id && /^([BMGYORVNAC][123]|W)$/.test(c)));
 const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy'];
 // Colour state: cs = style (gray | primary | mono | harmony), fam = primary
 // family, acc = accent for monochrome, colors = auto colours by shape id,
@@ -235,7 +237,7 @@ function render() {
   // warnings and selection drawn on top (editor only, never exported)
   const tiny = activeTab === 0 ? res.segments.filter(s => s.tiny) : [];
   if (tiny.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + tiny.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
-  if (activeTab === 1 && !drag) {
+  if (activeTab === 1 && !drag && UI.conflicts) {
     const cf = colorConflicts();
     const bad = res.segments.filter(s => cf.ids.has(s.shapeId));
     if (bad.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + bad.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
@@ -781,6 +783,15 @@ function colorStatus(res) {
 }
 
 
+// ---------------- editor preferences (this browser only, not in the link) ----------------
+const UI = (() => { try { return { conflicts: true, ...JSON.parse(localStorage.getItem('bsmh-ui') || '{}') }; } catch { return { conflicts: true }; } })();
+$('showConflicts').checked = UI.conflicts;
+$('showConflicts').onchange = e => {
+  UI.conflicts = e.target.checked;
+  try { localStorage.setItem('bsmh-ui', JSON.stringify(UI)); } catch { /* private mode */ }
+  render();
+};
+
 // ---------------- export ----------------
 const EXP = (() => { try { return { fmt: 'png', scale: 1, ppi: 300, ...JSON.parse(localStorage.getItem('bsmh-export') || '{}') }; } catch { return { fmt: 'png', scale: 1, ppi: 300 }; } })();
 { // older saved settings could hold any number; snap to the nearest listed ppi
@@ -1030,7 +1041,6 @@ new ResizeObserver(() => render()).observe(stage);
 
 // ---------------- state in the URL ----------------
 const encMap = m => Object.entries(m).map(([id, c]) => `${id}~${c}`).join(',');
-const decMap = v => Object.fromEntries((v || '').split(',').filter(Boolean).map(x => x.split('~')).filter(([id, c]) => id && /^([BMGYORVNAC][123]|W)$/.test(c)));
 function writeHash() {
   let q = NUM_KEYS.filter(k => !((k === 'sx' || k === 'sy') && S[k] === 1)).map(k => `${k}=${+S[k].toFixed(5)}`).join('&');
   if (S.cs !== 'gray') {

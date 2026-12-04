@@ -17,6 +17,15 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.2.2] – 2026-12-04
+
+### Added
+- Color tab: "Outline shapes that break a color rule" checkbox (on by default,
+  remembered in this browser). The status bar still counts rule breaks.
+
+### Fixed
+- Links that included colors failed to load (startup error since 0.2.0).
+
 ## [0.2.1] – 2026-12-04
 
 ### Changed
