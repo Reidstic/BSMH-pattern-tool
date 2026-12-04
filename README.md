@@ -20,7 +20,7 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 ## Using it
 
 - **Pattern:** choose one of the seven foundational patterns.
-- **Pattern zone:** the final size of the area the pattern fills, in pixels. For print, use pixel dimensions at the output resolution (for example 2550 × 3300 for letter at 300 ppi).
+- **Pattern zone:** the final size of the area the pattern fills, in **pixels** (screens) or **inches** (print). Each unit has its own presets, and any custom size works, for example a 4 × 5 in window inside a letter flyer. In inch mode gaps are whole points. Switching units converts at 300 ppi and keeps the crop. The studio always previews in RGB.
 - **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. Limits scale with the zone's short edge: 6–40px at 1080px (`GAP_MIN_1080` / `GAP_MAX_1080` in `js/geometry.js`). The gap is never more than half the smallest shape's width. The value you set is remembered and used whenever it fits.
 - **Pattern size:** 100% is the size each pattern starts at in an HD zone, and it scales with the zone's short edge. Scroll on the preview to resize around the cursor.
 - **Rotation:** a dial that snaps to the allowed angles. Those are multiples of 90°, plus the angles that line up with the pattern's own lines. Angles that would look identical because the pattern is symmetric are left out.
@@ -45,9 +45,12 @@ There are four styles, as in the guidelines (§3.7):
 
 ## Export
 
+Pixel zones export:
 - **PNG:** 1× or 2×.
 - **SVG:** vector, RGB.
-- **PDF for print:** vector, brand CMYK values, marked as a CMYK document (CMYK blending space and a US Web Coated SWOP output intent) so Illustrator and Acrobat open it in CMYK. The page size is the zone's pixels divided by the ppi (72, 100, 150, 200, 300 or 600).
+
+Inch zones export:
+- **PDF for print:** vector, brand CMYK values, at the zone's exact size. Marked as a CMYK document (CMYK blending space and a US Web Coated SWOP output intent) so Illustrator and Acrobat open it in CMYK. No bleed: shapes always sit inside the edge by half the gap.
 
 ## Undo and shortcuts
 
@@ -74,7 +77,7 @@ GitHub Pages serves the `main` branch root (Settings → Pages → Deploy from a
 - **0.1.x** Pattern
 - **0.2.x** Color
 - **0.3.x** Photo
-- **0.4.x** Text
+- **0.4.x** Text (type sizes in points in both units)
 - **0.5.x** Export
 - **0.6.x** Motion
 - **0.7.x+** polish and client feedback

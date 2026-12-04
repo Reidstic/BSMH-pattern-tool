@@ -17,6 +17,22 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.2.3] – 2026-12-04
+
+### Added
+- Pattern zone units: Pixels or Inches. Inch mode has print presets (Letter,
+  Letter landscape, Half letter, Tabloid, Postcard, Card, Business card,
+  Poster, Large poster, Retractable banner) plus any custom size.
+- In inch mode the engine works in points: gaps and their limits are whole
+  points (6–40 px at 1080 becomes about 3–23 pt on a letter page).
+- Switching units converts the zone at 300 ppi and keeps the crop. Switching
+  back without changes restores the exact zone and gap.
+
+### Changed
+- Export follows the units: pixel zones export PNG or SVG; inch zones export
+  the CMYK print PDF at the exact size. The ppi setting is gone.
+- The Letter-at-300-ppi pixel preset moved to the inch presets.
+
 ## [0.2.2] – 2026-12-04
 
 ### Added

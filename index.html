@@ -41,13 +41,18 @@
 
         <section class="group">
           <h2>Pattern zone</h2>
+          <div class="chips unit-chips" id="unitList" role="radiogroup" aria-label="Units">
+            <button type="button" role="radio" data-unit="px">Pixels</button>
+            <button type="button" role="radio" data-unit="in">Inches</button>
+          </div>
+          <p class="hint" id="unitHint"></p>
           <label class="field">
             <span>Preset</span>
             <select id="preset"></select>
           </label>
           <div class="row2">
-            <label class="field"><span>Width (px)</span><input type="number" id="zoneW" min="50" max="20000" step="1"></label>
-            <label class="field"><span>Height (px)</span><input type="number" id="zoneH" min="50" max="20000" step="1"></label>
+            <label class="field"><span id="zoneWLabel">Width (px)</span><input type="number" id="zoneW" min="50" max="20000" step="1"></label>
+            <label class="field"><span id="zoneHLabel">Height (px)</span><input type="number" id="zoneH" min="50" max="20000" step="1"></label>
           </div>
         </section>
 
@@ -56,7 +61,7 @@
           <div class="slider-row">
             <input type="range" id="gapRange" min="1" max="80" step="1">
             <input type="number" id="gapNum" min="1" max="1000" step="1" aria-label="Gap in pixels">
-            <span class="unit">px</span>
+            <span class="unit" id="gapUnit">px</span>
           </div>
           <p class="hint" id="gapHint"></p>
         </section>
@@ -145,7 +150,7 @@
           <div class="chips" id="fmtList" role="radiogroup" aria-label="File format">
             <button type="button" role="radio" data-fmt="png">PNG</button>
             <button type="button" role="radio" data-fmt="svg">SVG</button>
-            <button type="button" role="radio" data-fmt="pdf">PDF for print</button>
+            <button type="button" role="radio" data-fmt="pdf">PDF for print (CMYK)</button>
           </div>
           <p class="hint" id="fmtHint"></p>
         </section>
@@ -158,18 +163,6 @@
           </div>
         </section>
 
-        <section class="group" id="pdfOpts">
-          <h2>Print size</h2>
-          <label class="field"><span>Pixels per inch (ppi)</span><select id="ppi">
-            <option value="72">72 ppi · 1 px = 1 pt</option>
-            <option value="100">100 ppi · large format</option>
-            <option value="150">150 ppi · posters, banners</option>
-            <option value="200">200 ppi</option>
-            <option value="300">300 ppi · standard print</option>
-            <option value="600">600 ppi</option>
-          </select></label>
-          <p class="hint" id="pdfSize"></p>
-        </section>
 
         <section class="group">
           <button id="btnExport" type="button" class="wide primary">Download</button>

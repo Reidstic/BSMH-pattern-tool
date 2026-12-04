@@ -13,16 +13,36 @@ const BASE = { 1: 3.6198, 2: 2.2291, 3: 1.5463, 4: 1.6512, 5: 2.8896, 6: 2.4768,
 // The most the pattern may be stretched to meet all four edges (3%).
 const MAX_STRETCH = 0.03;
 
-const PRESETS = [
-  ['HD landscape', 1920, 1080],
-  ['Square post', 1080, 1080],
-  ['Portrait post', 1080, 1350],
-  ['Story / vertical video', 1080, 1920],
-  ['LinkedIn post', 1200, 627],
-  ['LinkedIn banner', 1584, 396],
-  ['Email header', 1200, 400],
-  ['Letter (8.5 × 11 in @ 300 ppi)', 2550, 3300],
-];
+// Two kinds of zone. Pixels: screen work (PNG, SVG). Inches: print work (PDF);
+// the engine then works in points (72 per inch), so gaps are in points.
+const PT = 72;                     // points per inch
+const CONVERT_PPI = 300;           // switching units converts at 300 ppi
+const PRESETS = {
+  px: [
+    ['HD landscape', 1920, 1080],
+    ['Square post', 1080, 1080],
+    ['Portrait post', 1080, 1350],
+    ['Story / vertical video', 1080, 1920],
+    ['LinkedIn post', 1200, 627],
+    ['LinkedIn banner', 1584, 396],
+    ['Email header', 1200, 400],
+  ],
+  in: [   // sizes in inches
+    ['Letter', 8.5, 11],
+    ['Letter, landscape', 11, 8.5],
+    ['Half letter', 5.5, 8.5],
+    ['Tabloid', 11, 17],
+    ['Postcard', 6, 4],
+    ['Card', 5, 7],
+    ['Business card', 3.5, 2],
+    ['Poster', 18, 24],
+    ['Large poster', 24, 36],
+    ['Retractable banner', 33, 80],
+  ],
+};
+const ZONE_LIMITS = { px: [50, 20000], in: [0.5, 200] };   // per side, in the unit shown
+const unitWord = () => S.unit === 'in' ? 'pt' : 'px';      // unit of gaps and the engine
+const fmtIn = v => +(v / PT).toFixed(3);                     // points → inches for display
 
 // Preview colours for now; real colour comes with the Color tab.
 const LOOK = { bg: '#EAEAEA', fill: '#FFFFFF' };   // swatches and thumbnails
@@ -33,7 +53,7 @@ const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 's
 // Colour state: cs = style (gray | primary | mono | harmony), fam = primary
 // family, acc = accent for monochrome, colors = auto colours by shape id,
 // manual = colours picked by hand (kept when randomizing).
-const DEFAULTS = { n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1,
+const DEFAULTS = { unit: 'px', n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1,
   cs: 'gray', fam: 'B', acc: 'Y', seed: 1, colors: {}, manual: {} };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
@@ -111,19 +131,54 @@ PATTERNS.forEach(p => {
 }
 
 // ---------------- zone ----------------
-PRESETS.forEach(([name, w, h], i) => {
-  const o = document.createElement('option'); o.value = i; o.textContent = `${name} — ${w} × ${h}`; $('preset').appendChild(o);
-});
-const custom = document.createElement('option'); custom.value = 'custom'; custom.textContent = 'Custom'; $('preset').appendChild(custom);
-$('preset').onchange = e => { if (e.target.value === 'custom') return; const [, w, h] = PRESETS[+e.target.value]; setState({ W: w, H: h }); };
-$('zoneW').onchange = e => setState({ W: clamp(Math.round(+e.target.value || S.W), 50, 20000) });
-$('zoneH').onchange = e => setState({ H: clamp(Math.round(+e.target.value || S.H), 50, 20000) });
+function buildPresets() {
+  const sel = $('preset'); sel.innerHTML = ''; sel.dataset.unit = S.unit;
+  PRESETS[S.unit].forEach(([name, w, h], i) => {
+    const o = document.createElement('option'); o.value = i;
+    o.textContent = S.unit === 'in' ? `${name} — ${w} × ${h} in` : `${name} — ${w} × ${h}`;
+    sel.appendChild(o);
+  });
+  const custom = document.createElement('option'); custom.value = 'custom'; custom.textContent = 'Custom'; sel.appendChild(custom);
+}
+// preset / input values → engine units (px, or points in inch mode)
+const toUnits = v => S.unit === 'in' ? v * PT : v;
+$('preset').onchange = e => { if (e.target.value === 'custom') return; const [, w, h] = PRESETS[S.unit][+e.target.value]; setState({ W: toUnits(w), H: toUnits(h) }); };
+function zoneInput(key) {
+  return e => {
+    const [lo, hi] = ZONE_LIMITS[S.unit];
+    const cur = S.unit === 'in' ? S[key] / PT : S[key];
+    let v = clamp(+e.target.value || cur, lo, hi);
+    v = S.unit === 'in' ? Math.round(v * 1000) / 1000 : Math.round(v);
+    setState({ [key]: toUnits(v) });
+  };
+}
+$('zoneW').onchange = zoneInput('W');
+$('zoneH').onchange = zoneInput('H');
+// Switch units, keeping the design: the zone converts at 300 ppi, and since
+// pattern size scales with the zone and the position is kept in pattern
+// units, the crop looks the same (only the gap rounds to a whole unit).
+let unitMemo = null;
+function setUnit(unit) {
+  if (unit === S.unit) return;
+  const f = unit === 'in' ? PT / CONVERT_PPI : CONVERT_PPI / PT;
+  const r = v => Math.round(v * 1000) / 1000;
+  const patch = { unit, W: r(S.W * f), H: r(S.H * f), gap: Math.max(1, Math.round(S.gap * f)) };
+  if (unit === 'px') { patch.W = Math.round(patch.W); patch.H = Math.round(patch.H); }
+  // switching back and forth without touching anything returns the same gap
+  // and zone (whole points/pixels would otherwise drift, e.g. 10 px → 2 pt → 8 px)
+  if (unitMemo && unitMemo.to === S.unit && unitMemo.after === JSON.stringify([S.W, S.H, S.gap])) Object.assign(patch, unitMemo.before);
+  unitMemo = { to: unit, before: { W: S.W, H: S.H, gap: S.gap } };
+  setState(patch);
+  unitMemo.after = JSON.stringify([S.W, S.H, S.gap]);
+  flash(unit === 'in' ? `Inches: ${fmtIn(S.W)} × ${fmtIn(S.H)} in, gaps in points. Exports a CMYK PDF for print.` : `Pixels: ${S.W} × ${S.H} px. Exports PNG or SVG.`);
+}
+document.querySelectorAll('#unitList button').forEach(b => { b.onclick = () => setUnit(b.dataset.unit); });
 
 // ---------------- gap & size ----------------
 $('gapRange').oninput = e => setState({ gap: Math.round(+e.target.value) });
 $('gapNum').onchange = e => {
   const L = limitsOf(), v = Math.round(+e.target.value || L.min);
-  if (v < L.min || v > L.max) flash(`Gaps between ${L.min} and ${L.max}px work at this size.`);
+  if (v < L.min || v > L.max) flash(`Gaps between ${L.min} and ${L.max} ${unitWord()} work at this size.`);
   setState({ gap: clamp(v, L.min, L.max) });
 };
 $('sizeRange').oninput = e => setState({ size: +e.target.value });
@@ -195,9 +250,21 @@ document.querySelectorAll('.dp[data-edge]').forEach(b => { b.onclick = () => ali
 function syncControls() {
   document.querySelectorAll('#patternList button').forEach(b => b.setAttribute('aria-checked', +b.dataset.n === S.n));
   $('patternName').textContent = `Pattern ${String(S.n).padStart(2, '0')} · ${pattern().name}`;
-  const pi = PRESETS.findIndex(([, w, h]) => w === S.W && h === S.H);
+  const inch = S.unit === 'in';
+  if ($('preset').dataset.unit !== S.unit) buildPresets();   // also after undo across a unit switch
+  const pi = PRESETS[S.unit].findIndex(([, w, h]) => Math.abs(toUnits(w) - S.W) < 1e-6 && Math.abs(toUnits(h) - S.H) < 1e-6);
   $('preset').value = pi >= 0 ? pi : 'custom';
-  $('zoneW').value = S.W; $('zoneH').value = S.H;
+  document.querySelectorAll('#unitList button').forEach(b => b.setAttribute('aria-checked', b.dataset.unit === S.unit));
+  $('unitHint').textContent = inch ? 'For print. Gaps are in points; exports a CMYK PDF at this exact size.' : 'For screens. Exports PNG or SVG.';
+  const [lo, hi] = ZONE_LIMITS[S.unit];
+  for (const k of ['W', 'H']) {
+    const el = $('zone' + k);
+    el.min = lo; el.max = hi; el.step = inch ? 0.125 : 1;
+    if (document.activeElement !== el) el.value = inch ? fmtIn(S[k]) : S[k];
+    $(`zone${k}Label`).textContent = `${k === 'W' ? 'Width' : 'Height'} (${inch ? 'in' : 'px'})`;
+  }
+  $('gapUnit').textContent = unitWord();
+  $('gapNum').setAttribute('aria-label', `Gap in ${inch ? 'points' : 'pixels'}`);
   const lim = limitsOf();
   $('gapRange').min = lim.min; $('gapRange').max = lim.max; $('gapRange').value = gapOf(); $('gapNum').value = gapOf();
   $('sizeRange').value = clamp(S.size, 40, 400); $('sizeNum').value = Math.round(S.size);
@@ -280,16 +347,20 @@ function status(res) {
     (res.tiny ? `<span class="warn" title="Outlined in orange on the preview. Try moving or resizing the pattern so the edges land on lines.">⚠ ${res.tiny} tiny shape${res.tiny > 1 ? 's' : ''} at the edges</span>` : '') +
     (res.removed ? `<span><b>${res.removed}</b> sliver${res.removed > 1 ? 's' : ''} removed</span>` : '') +
     `<span class="edges">Edges aligned ${chip('T', 'Top')}${chip('B', 'Bottom')}${chip('L', 'Left')}${chip('R', 'Right')}</span>` +
-    `<span>${S.W} × ${S.H} px · gap ${gapOf()}px · corner radius ${+(gapOf() / 2).toFixed(1)}px</span>`;
+    `<span>${zoneText()} · gap ${gapOf()} ${unitWord()} · corner radius ${+(gapOf() / 2).toFixed(1)} ${unitWord()}</span>`;
+}
+function zoneText() {
+  return S.unit === 'in' ? `${fmtIn(S.W)} × ${fmtIn(S.H)} in` : `${S.W} × ${S.H} px`;
 }
 
 function gapHint() {
   const el = $('gapHint'), lim = limitsOf(), g = gapOf();
   const capped = g !== S.gap;
   el.className = 'hint' + (capped ? ' warn' : '');
+  const u = unitWord();
   el.textContent = capped
-    ? `Using ${g}px: this zone and pattern size allow ${lim.min}–${lim.max}px (you set ${S.gap}px). It returns to ${S.gap}px when that fits again.`
-    : `Space between shapes and the outer margin; corners round to half the gap. ${lim.min}–${lim.max}px at this zone size.`;
+    ? `Using ${g} ${u}: this zone and pattern size allow ${lim.min}–${lim.max} ${u} (you set ${S.gap} ${u}). It returns to ${S.gap} ${u} when that fits again.`
+    : `Space between shapes and the outer margin; corners round to half the gap. ${lim.min}–${lim.max} ${u} at this zone size.`;
 }
 
 function banner() {
@@ -336,7 +407,7 @@ function setState(patch, { hash = true, record = true } = {}) {
 // ---------------- undo / redo ----------------
 // Every change is recorded. Quick runs of changes (a slider drag, scrolling,
 // one button that moves and resizes) are grouped into a single step.
-const HIST_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
+const HIST_KEYS = ['unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
 const snap = () => JSON.parse(JSON.stringify(Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]))));
 const sameSnap = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hist = { list: [], i: -1 };
@@ -793,12 +864,10 @@ $('showConflicts').onchange = e => {
 };
 
 // ---------------- export ----------------
-const EXP = (() => { try { return { fmt: 'png', scale: 1, ppi: 300, ...JSON.parse(localStorage.getItem('bsmh-export') || '{}') }; } catch { return { fmt: 'png', scale: 1, ppi: 300 }; } })();
-{ // older saved settings could hold any number; snap to the nearest listed ppi
-  const opts = [72, 100, 150, 200, 300, 600];
-  if (!opts.includes(+EXP.ppi)) EXP.ppi = opts.reduce((a, b) => Math.abs(b - EXP.ppi) < Math.abs(a - EXP.ppi) ? b : a, 300);
-}
+const EXP = (() => { try { return { fmt: 'png', scale: 1, ...JSON.parse(localStorage.getItem('bsmh-export') || '{}') }; } catch { return { fmt: 'png', scale: 1 }; } })();
 const saveExp = () => { try { localStorage.setItem('bsmh-export', JSON.stringify(EXP)); } catch { /* private mode */ } };
+// Pixel zones export PNG or SVG; inch zones export the print PDF only.
+const formatsFor = unit => unit === 'in' ? ['pdf'] : ['png', 'svg'];
 
 function exportShapes() {
   const res = last.res, colorOf = ensureColors(res);
@@ -807,33 +876,32 @@ function exportShapes() {
 function exportName(ext) {
   const style = { gray: 'gray300', primary: 'primary-' + COL.FAMILIES[S.fam].name, mono: 'mono-' + COL.FAMILIES[S.acc].name, harmony: 'harmony' }[S.cs];
   const sc = ext === 'png' && EXP.scale === 2 ? '@2x' : '';
-  return `BSMH-pattern-${String(S.n).padStart(2, '0')}-${style}-${S.W}x${S.H}${sc}.${ext}`.replace(/\s+/g, '').toLowerCase().replace('bsmh', 'BSMH');
+  const size = S.unit === 'in' ? `${fmtIn(S.W)}x${fmtIn(S.H)}in` : `${S.W}x${S.H}`;
+  return `BSMH-pattern-${String(S.n).padStart(2, '0')}-${style}-${size}${sc}.${ext}`.replace(/\s+/g, '').toLowerCase().replace('bsmh', 'BSMH');
 }
 function syncExport() {
-  document.querySelectorAll('#fmtList button').forEach(b => b.setAttribute('aria-checked', b.dataset.fmt === EXP.fmt));
+  const fmts = formatsFor(S.unit);
+  if (!fmts.includes(EXP.fmt)) EXP.fmt = fmts[0];
+  document.querySelectorAll('#fmtList button').forEach(b => { b.hidden = !fmts.includes(b.dataset.fmt); b.setAttribute('aria-checked', b.dataset.fmt === EXP.fmt); });
   document.querySelectorAll('#scaleList button').forEach(b => b.setAttribute('aria-checked', +b.dataset.scale === EXP.scale));
   $('pngOpts').hidden = EXP.fmt !== 'png';
-  $('pdfOpts').hidden = EXP.fmt !== 'pdf';
-  $('ppi').value = EXP.ppi;
-  const inch = v => (v / EXP.ppi).toFixed(2), mm = v => (v / EXP.ppi * 25.4).toFixed(1);
-  $('pdfSize').textContent = `Page size: ${inch(S.W)} × ${inch(S.H)} in (${mm(S.W)} × ${mm(S.H)} mm). Vector shapes in the brand CMYK values. To print bigger, make the zone bigger in pixels.`;
+  const mm = v => (v / PT * 25.4).toFixed(1);
   $('fmtHint').textContent = {
     png: `Image for screens, ${S.W * EXP.scale} × ${S.H * EXP.scale} px.`,
     svg: 'Vector file for the web or to edit in Illustrator or Figma. Screen (RGB) colors.',
-    pdf: 'Vector PDF for print, using the brand CMYK values from the guidelines.',
-  }[EXP.fmt];
+    pdf: `Vector PDF for print at ${fmtIn(S.W)} × ${fmtIn(S.H)} in (${mm(S.W)} × ${mm(S.H)} mm), using the brand CMYK values from the guidelines. For PNG or SVG, switch the zone to pixels on the Pattern tab.`,
+  }[EXP.fmt] + (S.unit === 'px' ? ' For a print PDF, switch the zone to inches on the Pattern tab.' : '');
   $('exportName').textContent = exportName(EXP.fmt);
 }
 document.querySelectorAll('#fmtList button').forEach(b => { b.onclick = () => { EXP.fmt = b.dataset.fmt; saveExp(); syncExport(); }; });
 document.querySelectorAll('#scaleList button').forEach(b => { b.onclick = () => { EXP.scale = +b.dataset.scale; saveExp(); syncExport(); }; });
-$('ppi').onchange = e => { EXP.ppi = +e.target.value || 300; saveExp(); syncExport(); };
 $('btnExport').onclick = async () => {
   const shapes = exportShapes(), bg = COL.backgroundOf(S.cs);
   const title = `BSMH pattern ${String(S.n).padStart(2, '0')}`;
   try {
     if (EXP.fmt === 'svg') download(new Blob([toSVG({ W: S.W, H: S.H, bg, shapes, title })], { type: 'image/svg+xml' }), exportName('svg'));
     else if (EXP.fmt === 'png') download(await toPNG(toSVG({ W: S.W, H: S.H, bg, shapes, title }), S.W, S.H, EXP.scale), exportName('png'));
-    else download(toPDF({ W: S.W, H: S.H, bg, shapes, ppi: EXP.ppi, title }), exportName('pdf'));
+    else download(toPDF({ W: S.W, H: S.H, bg, shapes, ppi: PT, title }), exportName('pdf'));
     flash(`Downloaded ${exportName(EXP.fmt)}`);
   } catch (err) { flash('Export failed: ' + err.message); }
 };
@@ -942,8 +1010,8 @@ const SHORTCUTS = [
     [kb('R') + ' / ' + kb(SHIFT, 'R'), 'Next / previous rotation'],
     [kb('=') + ' / ' + kb('−'), 'Bigger / smaller (5%)'],
     [kb(SHIFT, '=') + ' / ' + kb(SHIFT, '−'), 'Bigger / smaller (1%)'],
-    [kb(']') + ' / ' + kb('['), 'Gap +1 / −1 px'],
-    [kb(SHIFT, ']') + ' / ' + kb(SHIFT, '['), 'Gap +5 / −5 px'],
+    [kb(']') + ' / ' + kb('['), 'Gap +1 / −1 (px, or pt in inch mode)'],
+    [kb(SHIFT, ']') + ' / ' + kb(SHIFT, '['), 'Gap +5 / −5'],
   ]],
   ['Moving (Pattern tab)', [
     ['Drag', 'Move the pattern'],
@@ -1042,7 +1110,7 @@ new ResizeObserver(() => render()).observe(stage);
 // ---------------- state in the URL ----------------
 const encMap = m => Object.entries(m).map(([id, c]) => `${id}~${c}`).join(',');
 function writeHash() {
-  let q = NUM_KEYS.filter(k => !((k === 'sx' || k === 'sy') && S[k] === 1)).map(k => `${k}=${+S[k].toFixed(5)}`).join('&');
+  let q = (S.unit === 'in' ? 'unit=in&' : '') + NUM_KEYS.filter(k => !((k === 'sx' || k === 'sy') && S[k] === 1)).map(k => `${k}=${+S[k].toFixed(5)}`).join('&');
   if (S.cs !== 'gray') {
     q += `&cs=${S.cs}&fam=${S.fam}&acc=${S.acc}&seed=${S.seed}&col=${encMap(S.colors)}`;
     if (Object.keys(S.manual).length) q += `&man=${encMap(S.manual)}`;
@@ -1055,6 +1123,7 @@ function readHash() {
     const [k, v] = part.split('=');
     if (!k || v === undefined) continue;
     if (NUM_KEYS.includes(k) && isFinite(+v)) o[k] = +v;
+    else if (k === 'unit' && (v === 'in' || v === 'px')) o.unit = v;
     else if (k === 'cs' && ['gray', 'primary', 'mono', 'harmony'].includes(v)) o.cs = v;
     else if (k === 'fam' && /^[BMG]$/.test(v)) o.fam = v;
     else if (k === 'acc' && /^[YORVNAC]$/.test(v)) o.acc = v;
@@ -1076,7 +1145,8 @@ window.PatternStudio = {
   get: () => ({ ...S }),
   set: patch => setState(patch),
   svg: () => toSVG({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes() }),
-  pdf: ppi => toPDF({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes(), ppi: ppi || EXP.ppi }),
+  pdf: ppi => toPDF({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes(), ppi: ppi || (S.unit === 'in' ? PT : CONVERT_PPI) }),
+  setUnit,
   randomizeColors, setStyle, selectTab, colorConflicts: () => { const c = colorConflicts(); return { tint: c.tint, same: c.same, repeat: c.repeat }; },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
   alignEdges: () => alignBest(), alignEdge, undo, redo, history: () => ({ steps: hist.list.length, at: hist.i }), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),

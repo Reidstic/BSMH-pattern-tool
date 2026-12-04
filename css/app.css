@@ -191,3 +191,5 @@ button.wide.primary:hover { background: #00287f; border-color: #00287f; }
 .swatches .lvl { grid-column: 1 / -1; font-size: 11px; color: var(--gray100); margin-top: 2px; }
 #selBtns { margin-top: 4px; }
 .stage.coloring { cursor: pointer; }
+.unit-chips { margin-bottom: 4px; }
+.unit-chips + .hint { margin: 0 0 10px; }
