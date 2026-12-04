@@ -33,7 +33,12 @@ const allKeys = () => tx('readonly', st => st.getAllKeys());
 const delFile = id => tx('readwrite', st => st.delete(id));
 
 export function loadMeta() {
-  try { const v = JSON.parse(localStorage.getItem(META) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+  try {
+    const v = JSON.parse(localStorage.getItem(META) || '[]');
+    if (!Array.isArray(v)) return [];
+    // 0.3.0 stored one focus point as fx/fy; now up to three in `focus`
+    return v.map(({ fx, fy, ...p }) => ({ ...p, focus: p.focus || (fx != null ? [[fx, fy]] : []) }));
+  } catch { return []; }
 }
 export function saveMeta(photos) {
   try { localStorage.setItem(META, JSON.stringify(photos)); } catch { /* private mode / full */ }
@@ -129,30 +134,69 @@ export function place(photo, segments) {
 // The anchor values that put the photo at (X, Y), after clamping.
 export const anchorFor = (pl, X, Y) => ({ ax: (pl.A[0] - pl.clampX(X)) / pl.w, ay: (pl.A[1] - pl.clampY(Y)) / pl.h });
 
+export const MAX_FOCUS = 3;
+
+// How comfortably a zone point sits inside the photo's shapes: its distance to
+// the edge of the shape holding it, relative to that shape's size (0.12 or
+// more is comfortable). Negative when it falls in a gap or outside.
+function clearance(F, segs) {
+  let best = -Infinity;
+  for (const sg of segs) {
+    const b = bboxOf([sg.poly]), size = Math.max(1e-6, Math.min(b.w, b.h));
+    const d = distToPoly(F, sg.poly) / size;
+    best = Math.max(best, inPoly(F, sg.poly) ? d : -d);
+  }
+  return best;
+}
+const focusAt = (pl, [fx, fy], X = pl.X, Y = pl.Y) => [X + fx * pl.w, Y + fy * pl.h];
+
+// Move the photo (zoom unchanged) so its focus points sit as comfortably as
+// possible inside the shapes: the worst-placed point gets the most room.
+export function frame(photo, segments) {
+  const pl = place(photo, segments);
+  const pts = photo.focus || [];
+  if (!pl || !pts.length) return null;
+  const x0 = pl.B.x + pl.B.w - pl.w, x1 = pl.B.x, y0 = pl.B.y + pl.B.h - pl.h, y1 = pl.B.y;
+  const score = (X, Y) => {
+    let m = Infinity;
+    for (const f of pts) m = Math.min(m, Math.min(0.2, clearance(focusAt(pl, f, X, Y), pl.segs)));
+    // prefer staying close to where it is, and the points near the middle
+    return m - 0.002 * Math.hypot((X - pl.X) / pl.w, (Y - pl.Y) / pl.h);
+  };
+  let best = [pl.X, pl.Y], bs = score(pl.X, pl.Y);
+  const search = (ax, bx, ay, by, n) => {
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+      const X = ax + (bx - ax) * i / n, Y = ay + (by - ay) * j / n, v = score(X, Y);
+      if (v > bs) { bs = v; best = [X, Y]; }
+    }
+  };
+  search(x0, x1, y0, y1, 30);
+  const dx = (x1 - x0) / 30, dy = (y1 - y0) / 30;
+  search(Math.max(x0, best[0] - dx), Math.min(x1, best[0] + dx), Math.max(y0, best[1] - dy), Math.min(y1, best[1] + dy), 10);
+  return anchorFor(pl, best[0], best[1]);
+}
+
+// Effective resolution of a placed photo. unit: 'px' or 'in'.
+export function resolution(pl, unit) {
+  return unit === 'in' ? { ppi: 72 / pl.s } : { ratio: 1 / pl.s };
+}
+
 // Things worth a second look. unit: 'px' or 'in' (engine units are points).
 export function checks(photo, pl, unit) {
   const out = [];
   if (!pl) return out;
-  // resolution
+  const r = resolution(pl, unit);
   if (unit === 'in') {
-    const ppi = 72 / pl.s;
-    if (ppi < 150) out.push({ kind: 'res', text: `Low resolution: ${Math.round(ppi)} ppi at print size (aim for 300, at least 150)` });
-  } else {
-    const r = 1 / pl.s;
-    if (r < 1) out.push({ kind: 'res', text: `Low resolution: enlarged ${Math.round((1 / r) * 100)}%, may look soft` });
-  }
-  // focus point: inside a shape and not hugging its edge
-  if (photo.fx != null) {
-    const F = [pl.X + photo.fx * pl.w, pl.Y + photo.fy * pl.h];
-    const host = pl.segs.find(s => inPoly(F, s.poly));
-    if (!host) out.push({ kind: 'focus', text: pl.segs.length > 1 ? 'Focus point falls in a gap or outside the shapes' : 'Focus point is cropped out of the shape' });
-    else {
-      const b = bboxOf([host.poly]);
-      if (distToPoly(F, host.poly) < 0.12 * Math.min(b.w, b.h)) out.push({ kind: 'focus', text: 'Focus point is close to a shape edge — the crop may feel awkward' });
-    }
-  } else if (pl.segs.length > 1) {
-    out.push({ kind: 'nofocus', text: 'Spans several shapes — set a focus point so gaps can be checked' });
-  }
+    if (r.ppi < 150) out.push({ kind: 'res', text: `Low resolution: ${Math.round(r.ppi)} ppi at print size (aim for 300, at least 150)` });
+  } else if (r.ratio < 1) out.push({ kind: 'res', text: `Low resolution: enlarged ${Math.round(100 / r.ratio)}%, may look soft` });
+  const pts = photo.focus || [];
+  const many = pts.length > 1;
+  pts.forEach((f, i) => {
+    const c = clearance(focusAt(pl, f), pl.segs), name = many ? `Focus point ${i + 1}` : 'Focus point';
+    if (c < 0) out.push({ kind: 'focus', i, text: pl.segs.length > 1 ? `${name} falls in a gap or outside the shapes` : `${name} is cropped out of the shape` });
+    else if (c < 0.12) out.push({ kind: 'focus', i, text: `${name} is close to a shape edge — the crop may feel awkward` });
+  });
+  if (!pts.length && pl.segs.length > 1) out.push({ kind: 'nofocus', text: 'Spans several shapes — set a focus point so gaps can be checked' });
   return out;
 }
 

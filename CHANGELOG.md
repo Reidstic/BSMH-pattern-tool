@@ -17,6 +17,20 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.3.1] – 2026-12-04
+
+### Added
+- Up to 3 focus points per photo. Adding one re-frames the photo so the
+  worst-placed point gets the most room; Re-frame repeats it after a manual
+  move. Points are numbered when there's more than one, and each is checked.
+- The selected photo shows its effective resolution (ppi at print size, or
+  image pixels per pixel with what that means for 1× and 2× PNGs).
+
+### Changed
+- Pixels / inches is now a global **Digital / Print** switch in the header.
+- "Add photo" is grayed out, and says "Select shapes to add a photo", until
+  shapes are selected.
+
 ## [0.3.0] – 2026-12-04
 
 ### Added

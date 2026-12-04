@@ -175,7 +175,7 @@ function setUnit(unit) {
   unitMemo = { to: unit, before: { W: S.W, H: S.H, gap: S.gap } };
   setState(patch);
   unitMemo.after = JSON.stringify([S.W, S.H, S.gap]);
-  flash(unit === 'in' ? `Inches: ${fmtIn(S.W)} × ${fmtIn(S.H)} in, gaps in points. Exports a CMYK PDF for print.` : `Pixels: ${S.W} × ${S.H} px. Exports PNG or SVG.`);
+  flash(unit === 'in' ? `Print: ${fmtIn(S.W)} × ${fmtIn(S.H)} in, gaps in points. Exports a CMYK PDF.` : `Digital: ${S.W} × ${S.H} px. Exports PNG or SVG.`);
 }
 document.querySelectorAll('#unitList button').forEach(b => { b.onclick = () => setUnit(b.dataset.unit); });
 
@@ -260,7 +260,7 @@ function syncControls() {
   const pi = PRESETS[S.unit].findIndex(([, w, h]) => Math.abs(toUnits(w) - S.W) < 1e-6 && Math.abs(toUnits(h) - S.H) < 1e-6);
   $('preset').value = pi >= 0 ? pi : 'custom';
   document.querySelectorAll('#unitList button').forEach(b => b.setAttribute('aria-checked', b.dataset.unit === S.unit));
-  $('unitHint').textContent = inch ? 'For print. Gaps are in points; exports a CMYK PDF at this exact size.' : 'For screens. Exports PNG or SVG.';
+  $('unitHint').textContent = inch ? 'Print: sizes in inches, gaps in points. Exports a CMYK PDF at this exact size.' : 'Digital: sizes and gaps in pixels. Exports PNG or SVG.';
   const [lo, hi] = ZONE_LIMITS[S.unit];
   for (const k of ['W', 'H']) {
     const el = $('zone' + k);
@@ -383,7 +383,7 @@ function banner() {
   const b = $('banner');
   if (activeTab === 2 && photoMode === 'focus') {
     b.className = 'banner info'; b.hidden = false;
-    b.innerHTML = `<span><b>Focus point:</b> click the most important part of the photo, like a face.</span><button id="pkX">Cancel</button>`;
+    b.innerHTML = `<span><b>Focus point:</b> click an important part of the photo, like a face. The photo re-frames to keep every focus point clear of gaps and edges.</span><button id="pkX">Cancel</button>`;
     $('pkX').onclick = () => { photoMode = null; render(); };
     return;
   }
@@ -966,14 +966,15 @@ function photoOverlay(placed, px) {
   const act = placed.find(x => x.p.id === activePhoto);
   if (act && photoMode !== 'shapes') {
     h += `<g fill="none" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none">` + act.pl.segs.map(sg => `<path d="${sg.d}"/>`).join('') + '</g>';
-    if (act.p.fx != null) {
-      const x = act.pl.X + act.p.fx * act.pl.w, y = act.pl.Y + act.p.fy * act.pl.h, r = 11 * px;
-      const warn = PH.checks(act.p, act.pl, S.unit).some(c => c.kind === 'focus');
-      const col = warn ? '#E35205' : '#0033A0';
-      h += `<g pointer-events="none"><circle cx="${x}" cy="${y}" r="${r}" fill="rgba(255,255,255,.35)" stroke="#fff" stroke-width="${4 * px}"/>` +
+    const pts = act.p.focus || [], cks = PH.checks(act.p, act.pl, S.unit);
+    pts.forEach(([fx, fy], i) => {
+      const x = act.pl.X + fx * act.pl.w, y = act.pl.Y + fy * act.pl.h, r = 11 * px;
+      const col = cks.some(c => c.kind === 'focus' && c.i === i) ? '#E35205' : '#0033A0';
+      h += `<g pointer-events="none"><circle cx="${x}" cy="${y}" r="${r}" fill="rgba(255,255,255,.55)" stroke="#fff" stroke-width="${4 * px}"/>` +
         `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${col}" stroke-width="${2 * px}"/>` +
-        `<path d="M${x - r * 1.6} ${y}H${x - r * 0.5}M${x + r * 0.5} ${y}H${x + r * 1.6}M${x} ${y - r * 1.6}V${y - r * 0.5}M${x} ${y + r * 0.5}V${y + r * 1.6}" stroke="${col}" stroke-width="${2 * px}"/></g>`;
-    }
+        `<path d="M${x - r * 1.6} ${y}H${x - r}M${x + r} ${y}H${x + r * 1.6}M${x} ${y - r * 1.6}V${y - r}M${x} ${y + r}V${y + r * 1.6}" stroke="${col}" stroke-width="${2 * px}"/>` +
+        (pts.length > 1 ? `<text x="${x}" y="${y + 4 * px}" text-anchor="middle" font-size="${11 * px}" font-weight="700" font-family="BSMH Sans, sans-serif" fill="${col}">${i + 1}</text>` : '') + '</g>';
+    });
   }
   return h;
 }
@@ -1004,7 +1005,7 @@ async function addPhotoFile(file, shapes, replaceId = null) {
   if (!file || !/^image\//.test(file.type || 'image/')) { flash('That file isn’t an image. Use JPG, PNG or WebP.'); return; }
   let fid;
   try { fid = await PH.addFile(file); } catch { flash('Couldn’t read that image here. Use JPG, PNG or WebP.'); return; }
-  const fresh = { fid, zoom: 1, ax: 0.5, ay: 0.5, fx: null, fy: null };
+  const fresh = { fid, zoom: 1, ax: 0.5, ay: 0.5, focus: [] };
   if (replaceId) {
     updatePhoto(replaceId, fresh);
     activePhoto = replaceId;
@@ -1056,8 +1057,10 @@ function setFocusAt(id, zx, zy) {
   const fx = (zx - x.pl.X) / x.pl.w, fy = (zy - x.pl.Y) / x.pl.h;
   if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
   photoMode = null;
-  // frame the photo around the focus point (as far as the fit allows)
-  updatePhoto(id, { fx, fy, ax: fx, ay: fy });
+  const focus = [...(x.p.focus || []), [fx, fy]].slice(-PH.MAX_FOCUS);
+  // frame the photo so every focus point sits well inside the shapes
+  const a = PH.frame({ ...x.p, focus }, last.res.segments);
+  updatePhoto(id, { focus, ...(a || {}) });
 }
 
 function photoStatus() {
@@ -1085,6 +1088,7 @@ function syncPhotoPanel() {
     ? `${n} shape${n > 1 ? 's' : ''} selected. Shift-click a touching shape to add it.${photoSel.some(id => photoOwners(placed).has(id)) ? ' Shapes that already hold a photo will move to the new one.' : ''}`
     : 'Click a shape to put a photo in it. Shift-click touching shapes to spread one photo across them.';
   $('btnAddPhoto').disabled = !n;
+  $('btnAddPhoto').textContent = n ? `Add photo to ${n > 1 ? `these ${n} shapes` : 'this shape'}…` : 'Select shapes to add a photo';
   if (act) {
     const x = placed.find(q => q.p.id === act.id), f = PH.FILES.get(act.fid);
     $('photoThumb').src = f ? f.url : '';
@@ -1092,14 +1096,24 @@ function syncPhotoPanel() {
     const k = x ? x.pl.segs.length : 0;
     $('photoMeta').textContent = !f ? 'The image file wasn’t found in this browser. Replace it.'
       : !x ? 'Not placed. Use Change shapes to place it.'
-      : `${k} shape${k > 1 ? 's' : ''} · ${f.w} × ${f.h} px` + (S.unit === 'in' ? ` · ${Math.round(72 / x.pl.s)} ppi` : '');
+      : `${k} shape${k > 1 ? 's' : ''} · ${f.w} × ${f.h} px`;
     const z = Math.round((act.zoom || 1) * 100);
     if (document.activeElement !== $('photoZoomNum')) $('photoZoomNum').value = z;
     $('photoZoom').value = z;
     $('photoZoom').disabled = $('photoZoomNum').disabled = !x;
     $('btnFocus').disabled = !x;
     $('btnFocus').classList.toggle('active', photoMode === 'focus');
-    $('btnFocusClear').disabled = act.fx == null;
+    const nf = (act.focus || []).length;
+    $('btnFocus').textContent = photoMode === 'focus' ? 'Click the photo…' : nf >= PH.MAX_FOCUS ? `${nf} of ${PH.MAX_FOCUS} focus points set` : nf ? `Add focus point (${nf} of ${PH.MAX_FOCUS})` : 'Set focus point';
+    $('btnFocus').disabled = !x || nf >= PH.MAX_FOCUS;
+    $('btnFocusClear').disabled = !nf;
+    $('btnReframe').disabled = !x || !nf;
+    if (x) {
+      const r = PH.resolution(x.pl, S.unit);
+      $('photoRes').innerHTML = S.unit === 'in'
+        ? `Effective resolution <b>${Math.round(r.ppi)} ppi</b> at print size`
+        : `Effective resolution <b>${r.ratio.toFixed(2)}×</b> (image pixels per pixel) · ${r.ratio >= 2 ? 'sharp at 1× and 2×' : r.ratio >= 1 ? 'sharp at 1×, soft at 2×' : 'soft at 1×'}`;
+    } else $('photoRes').textContent = '';
     const cks = x ? PH.checks(act, x.pl, S.unit) : [];
     $('photoWarn').innerHTML = cks.map(c => `<li class="${c.kind === 'nofocus' ? 'info' : ''}">${c.kind === 'nofocus' ? '' : '⚠ '}${c.text}</li>`).join('');
   }
@@ -1139,7 +1153,11 @@ $('btnPhotoShapes').onclick = () => {
   photoMode = 'shapes'; render();
 };
 $('btnFocus').onclick = () => { photoMode = photoMode === 'focus' ? null : 'focus'; render(); };
-$('btnFocusClear').onclick = () => activePhoto && updatePhoto(activePhoto, { fx: null, fy: null });
+$('btnFocusClear').onclick = () => activePhoto && updatePhoto(activePhoto, { focus: [] });
+$('btnReframe').onclick = () => {
+  const p = photoById(activePhoto), a = p && PH.frame(p, last.res.segments);
+  if (a) updatePhoto(activePhoto, a);
+};
 $('photoZoom').oninput = e => activePhoto && setPhotoZoom(activePhoto, +e.target.value / 100);
 $('photoZoomNum').onchange = e => activePhoto && setPhotoZoom(activePhoto, clamp(+e.target.value || 100, 100, 400) / 100);
 $('showPhotoWarn').checked = UI.photoWarn;
@@ -1196,8 +1214,8 @@ function syncExport() {
   $('fmtHint').textContent = {
     png: `Image for screens, ${S.W * EXP.scale} × ${S.H * EXP.scale} px.`,
     svg: 'Vector file for the web or to edit in Illustrator or Figma. Screen (RGB) colors.',
-    pdf: `Vector PDF for print at ${fmtIn(S.W)} × ${fmtIn(S.H)} in (${mm(S.W)} × ${mm(S.H)} mm), using the brand CMYK values from the guidelines. For PNG or SVG, switch the zone to pixels on the Pattern tab.`,
-  }[EXP.fmt] + (S.unit === 'px' ? ' For a print PDF, switch the zone to inches on the Pattern tab.' : '') +
+    pdf: `Vector PDF for print at ${fmtIn(S.W)} × ${fmtIn(S.H)} in (${mm(S.W)} × ${mm(S.H)} mm), using the brand CMYK values from the guidelines. For PNG or SVG, switch to Digital at the top of the panel.`,
+  }[EXP.fmt] + (S.unit === 'px' ? ' For a print PDF, switch to Print at the top of the panel.' : '') +
     (EXP.fmt === 'pdf' && last.photos && last.photos.length ? ' Photos are included in RGB with an sRGB profile; the printer converts them to CMYK.' : '');
   const nWarn = last.photos ? last.photos.filter(x => PH.checks(x.p, x.pl, S.unit).some(c => c.kind !== 'nofocus')).length : 0;
   $('exportWarn').hidden = !nWarn;
@@ -1379,7 +1397,7 @@ const SHORTCUTS = [
     ['Click / ' + kb(SHIFT) + ' + click', 'Select a shape / add a touching shape'],
     ['Drag', 'Move the selected photo'],
     ['Scroll', 'Zoom the photo under the pointer'],
-    [kb('F'), 'Set the focus point'],
+    [kb('F'), 'Add a focus point (up to 3)'],
     [kb('⌫'), 'Delete the selected photo'],
   ]],
   ['Pattern tab', [
@@ -1544,7 +1562,7 @@ window.PatternStudio = {
   exportBlob,
   addPhoto: async (blob, shapes, name = 'photo.jpg') => addPhotoFile(new File([blob], name, { type: blob.type || 'image/jpeg' }), shapes),
   photos: () => (last.photos || []).map(({ p, pl }) => ({ ...p, X: pl.X, Y: pl.Y, w: pl.w, h: pl.h, B: pl.B, checks: PH.checks(p, pl, S.unit) })),
-  setFocus: (id, fx, fy) => updatePhoto(id, { fx, fy, ax: fx, ay: fy }),
+  setFocus: (id, ...pts) => { const p = photoById(id); const a = PH.frame({ ...p, focus: pts }, last.res.segments); updatePhoto(id, { focus: pts, ...(a || {}) }); },
   setPhotoZoom: (id, z) => setPhotoZoom(id, z),
   deletePhoto, adjacency: id => [...(colorAdj(last.res).get(id) || [])],
 };

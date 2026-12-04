@@ -20,6 +20,10 @@
             <button type="button" class="tb" id="btnRedo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="M13 5l4 4-4 4"/><path d="M17 9H8a5 5 0 0 0 0 10h2"/></svg></button>
             <span class="tb-sep" aria-hidden="true"></span>
             <button type="button" class="tb" id="btnKeys" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg viewBox="0 0 20 20"><rect x="2" y="5" width="16" height="10" rx="2"/><path d="M5 8h1M8 8h1M11 8h1M14 8h1M6 12h8"/></svg></button>
+            <div class="mode" id="unitList" role="radiogroup" aria-label="Output">
+              <button type="button" role="radio" data-unit="px" title="Digital: pixels, exports PNG or SVG">Digital</button>
+              <button type="button" role="radio" data-unit="in" title="Print: inches and points, exports a CMYK PDF">Print</button>
+            </div>
           </div>
         </header>
 
@@ -41,11 +45,7 @@
 
         <section class="group">
           <h2>Pattern zone</h2>
-          <div class="chips unit-chips" id="unitList" role="radiogroup" aria-label="Units">
-            <button type="button" role="radio" data-unit="px">Pixels</button>
-            <button type="button" role="radio" data-unit="in">Inches</button>
-          </div>
-          <p class="hint" id="unitHint"></p>
+          <p class="hint top" id="unitHint"></p>
           <label class="field">
             <span>Preset</span>
             <select id="preset"></select>
@@ -160,12 +160,14 @@
             <span class="unit">%</span>
           </div>
           <p class="hint">Drag the photo to move it. Scroll over it to zoom. It always fills its shapes.</p>
-          <h3 class="sub">Focus point</h3>
-          <div class="btns">
-            <button type="button" id="btnFocus">Set focus point</button>
-            <button type="button" id="btnFocusClear">Clear</button>
+          <p class="hint res" id="photoRes"></p>
+          <h3 class="sub">Focus points</h3>
+          <button type="button" id="btnFocus" class="wide" style="margin-top:0">Set focus point</button>
+          <div class="btns" style="margin-top:6px">
+            <button type="button" id="btnReframe" title="Move the photo so every focus point sits well inside the shapes">Re-frame</button>
+            <button type="button" id="btnFocusClear">Clear points</button>
           </div>
-          <p class="hint" id="focusHint">Click the most important part of the photo, like a face. The photo is framed around it, and you're warned if a gap or edge gets too close.</p>
+          <p class="hint" id="focusHint">Click the most important parts of the photo, like faces (up to 3). The photo is framed so they sit well inside the shapes, and you're warned if a gap or edge gets too close.</p>
           <ul class="photo-warn" id="photoWarn"></ul>
           <div class="btns" style="margin-top:12px">
             <button type="button" id="btnPhotoShapes">Change shapes</button>

@@ -225,3 +225,14 @@ h3.sub { font-size: 12px; font-weight: 700; margin: 16px 0 8px; }
 .stage.photo-pan { cursor: move; }
 .stage.photo-focus { cursor: crosshair; }
 .stage.drop-target::after { content: 'Drop to add the photo'; position: absolute; inset: 12px; border: 2px dashed var(--blue); border-radius: 10px; display: grid; place-items: center; font-weight: 700; color: var(--blue); background: rgba(217,225,241,.55); pointer-events: none; }
+button.wide.primary:disabled, button.wide.primary:disabled:hover { background: var(--gray300); border-color: var(--gray300); color: var(--gray100); cursor: not-allowed; }
+.fit-col button:disabled, button.wide:disabled { opacity: .5; cursor: default; }
+button.wide.primary:disabled { opacity: 1; }
+.hint.res { color: var(--ink); }
+.hint.res b { font-weight: 700; }
+/* Digital / Print switch in the header */
+.mode { margin-left: auto; display: inline-flex; padding: 2px; border-radius: 8px; background: var(--gray300); gap: 2px; }
+.mode button { font: inherit; font-size: 12px; font-weight: 700; padding: 5px 11px; border: 0; border-radius: 6px; background: transparent; color: var(--gray100); cursor: pointer; }
+.mode button:hover { color: var(--ink); }
+.mode button[aria-checked="true"] { background: #fff; color: var(--blue); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+button.wide.active { background: var(--blue); border-color: var(--blue); color: #fff; }

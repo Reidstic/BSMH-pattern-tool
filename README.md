@@ -20,7 +20,7 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 ## Using it
 
 - **Pattern:** choose one of the seven foundational patterns.
-- **Pattern zone:** the final size of the area the pattern fills, in **pixels** (screens) or **inches** (print). Each unit has its own presets, and any custom size works, for example a 4 × 5 in window inside a letter flyer. In inch mode gaps are whole points. Switching units converts at 300 ppi and keeps the crop. The studio always previews in RGB.
+- **Pattern zone:** the final size of the area the pattern fills, in **pixels** (Digital) or **inches** (Print), switched at the top of the panel. Each unit has its own presets, and any custom size works, for example a 4 × 5 in window inside a letter flyer. In inch mode gaps are whole points. Switching units converts at 300 ppi and keeps the crop. The studio always previews in RGB.
 - **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. Limits scale with the zone's short edge: 6–40px at 1080px (`GAP_MIN_1080` / `GAP_MAX_1080` in `js/geometry.js`). The gap is never more than half the smallest shape's width. The value you set is remembered and used whenever it fits.
 - **Pattern size:** 100% is the size each pattern starts at in an HD zone, and it scales with the zone's short edge. Scroll on the preview to resize around the cursor.
 - **Rotation:** a dial that snaps to the allowed angles. Those are multiples of 90°, plus the angles that line up with the pattern's own lines. Angles that would look identical because the pattern is symmetric are left out.
@@ -47,7 +47,8 @@ There are four styles, as in the guidelines (§3.7):
 
 - Click a shape, or Shift-click touching shapes, then **Add photo…** (or drop an image file onto a shape). One photo can only cover shapes that touch each other.
 - The photo always fills its shapes completely. Drag to move it, scroll or use the slider to zoom (100–400%). It can never be moved far enough to leave a gap.
-- **Focus point:** click the most important part of the photo, like a face. The photo is framed around it, and the tool warns when the point falls in a gap, outside the shapes, or close to a shape's edge.
+- **Focus points (up to 3):** click the most important parts of the photo, like faces. The photo is moved so every point sits as comfortably as possible inside the shapes (Re-frame does it again after manual moves), and the tool warns when a point falls in a gap, outside the shapes, or close to a shape's edge.
+- The selected photo shows its effective resolution: ppi at print size in Print mode, image pixels per output pixel in Digital mode.
 - **Resolution warnings:** pixel zones warn when a photo is enlarged past its real size; inch zones warn below 150 ppi at print size (aim for 300).
 - Shapes holding a photo are left out of the color rules and Randomize. They keep a color underneath, which comes back if the photo is deleted.
 - No photo treatments (black and white, duotone, tints): photos are used as they are.
