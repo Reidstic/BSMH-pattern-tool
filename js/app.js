@@ -1111,7 +1111,7 @@ function syncPhotoPanel() {
     if (x) {
       const r = PH.resolution(x.pl, S.unit);
       $('photoRes').innerHTML = S.unit === 'in'
-        ? `Effective resolution <b>${Math.round(r.ppi)} ppi</b> at print size`
+        ? `Effective resolution <b>${Math.round(r.ppi)} dpi</b> at print size`
         : `Effective resolution <b>${Math.round(r.ppi)} ppi</b> · ${r.ppi >= 143.5 ? 'sharp at 1× and 2×' : r.ppi >= 71.5 ? 'sharp at 1×, soft at 2× (needs 144)' : 'soft at 1× (needs 72)'}`;
     } else $('photoRes').textContent = '';
     const cks = x ? PH.checks(act, x.pl, S.unit) : [];

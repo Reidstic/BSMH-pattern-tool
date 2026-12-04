@@ -17,6 +17,11 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.3.3] – 2026-12-04
+
+### Changed
+- Print mode shows photo resolution and its warning in dpi (Digital keeps ppi).
+
 ## [0.3.2] – 2026-12-04
 
 ### Changed

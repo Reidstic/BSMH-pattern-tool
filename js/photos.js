@@ -190,7 +190,7 @@ export function checks(photo, pl, unit) {
   if (!pl) return out;
   const r = resolution(pl, unit);
   if (unit === 'in') {
-    if (r.ppi < 150) out.push({ kind: 'res', text: `Low resolution: ${Math.round(r.ppi)} ppi at print size (aim for 300, at least 150)` });
+    if (r.ppi < 150) out.push({ kind: 'res', text: `Low resolution: ${Math.round(r.ppi)} dpi at print size (aim for 300, at least 150)` });
   } else if (r.ppi < 72) out.push({ kind: 'res', text: `Low resolution: ${Math.round(r.ppi)} ppi (needs 72 for 1×, 144 for 2×), may look soft` });
   const pts = photo.focus || [];
   const many = pts.length > 1;
