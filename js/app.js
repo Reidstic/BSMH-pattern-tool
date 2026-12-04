@@ -1,6 +1,8 @@
 import { PATTERNS } from './patterns.js';
 import { VERSION } from './version.js';
-import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimits } from './geometry.js';
+import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimits, signedArea } from './geometry.js';
+import * as COL from './color.js';
+import { toSVG, toPNG, toPDF, download } from './export.js';
 
 // Pattern size 100% = the size the tool starts each pattern at in an
 // HD (1920 x 1080) zone: centred, with lines on the top and bottom edges.
@@ -23,10 +25,14 @@ const PRESETS = [
 ];
 
 // Preview colours for now; real colour comes with the Color tab.
-const LOOK = { bg: '#EAEAEA', fill: '#FFFFFF' };
+const LOOK = { bg: '#EAEAEA', fill: '#FFFFFF' };   // swatches and thumbnails
 
 const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy'];
-const DEFAULTS = { n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1 };
+// Colour state: cs = style (gray | primary | mono | harmony), fam = primary
+// family, acc = accent for monochrome, colors = auto colours by shape id,
+// manual = colours picked by hand (kept when randomizing).
+const DEFAULTS = { n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1,
+  cs: 'gray', fam: 'B', acc: 'Y', seed: 1, colors: {}, manual: {} };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
 
@@ -223,11 +229,21 @@ function render() {
         ghost.map(g => `<polygon points="${g.poly.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/>`).join('') + '</g>';
     }
   }
-  html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" fill="${LOOK.bg}" stroke="#d6d7d7" stroke-width="${px}"/>`;
-  html += `<g fill="${LOOK.fill}">` + res.segments.map(s => `<path data-sid="${s.shapeId}" d="${s.d}"/>`).join('') + '</g>';
+  const colorOf = ensureColors(res);
+  html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" fill="${COL.backgroundOf(S.cs).hex}" stroke="#d6d7d7" stroke-width="${px}"/>`;
+  html += '<g>' + res.segments.map(s => `<path data-sid="${s.shapeId}" d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
   // warnings and selection drawn on top (editor only, never exported)
-  const tiny = res.segments.filter(s => s.tiny);
+  const tiny = activeTab === 0 ? res.segments.filter(s => s.tiny) : [];
   if (tiny.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + tiny.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
+  if (activeTab === 1 && !drag) {
+    const cf = colorConflicts();
+    const bad = res.segments.filter(s => cf.ids.has(s.shapeId));
+    if (bad.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + bad.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
+  }
+  if (activeTab === 1 && colorSel.length) {
+    const sel = res.segments.filter(s => colorSel.includes(s.shapeId));
+    html += `<g fill="none" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none">` + sel.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
+  }
   if (pick && pick.ids.length) {
     const sel = res.shapes.filter(s => pick.ids.includes(s.id));
     html += `<g fill="rgba(0,51,160,.18)" stroke="#0033A0" stroke-width="${2.5 * px}" pointer-events="none">` +
@@ -237,7 +253,10 @@ function render() {
   view.innerHTML = html;
   hoverId = null; drawHover(lastHover);
   stage.classList.toggle('picking', !!pick);
+  stage.classList.toggle('coloring', activeTab === 1 && S.cs !== 'gray');
   status(res);
+  syncColorPanel();
+  if (activeTab === 4) syncExport();
   gapHint();
   banner();
 }
@@ -253,6 +272,7 @@ function edgeState(st = S) {
 function status(res) {
   const e = edgeState();
   const chip = (k, label) => `<span class="edge${e[k] ? ' on' : ''}" title="${label} edge ${e[k] ? 'lines up with the pattern' : 'cuts through shapes'}">${k}</span>`;
+  if (activeTab === 1) { colorStatus(res); return; }
   $('status').innerHTML =
     `<span><b>${res.segments.length}</b> shapes</span>` +
     (res.tiny ? `<span class="warn" title="Outlined in orange on the preview. Try moving or resizing the pattern so the edges land on lines.">⚠ ${res.tiny} tiny shape${res.tiny > 1 ? 's' : ''} at the edges</span>` : '') +
@@ -302,6 +322,7 @@ const CLEARS_STRETCH = ['n', 'W', 'H', 'size', 'rotation', 'ox', 'oy'];
 function setState(patch, { hash = true, record = true } = {}) {
   // panning, resizing, rotating or changing the zone removes any stretch
   if (!('sx' in patch) && CLEARS_STRETCH.some(k => k in patch && patch[k] !== S[k])) { patch = { ...patch, sx: 1, sy: 1 }; }
+  if ('n' in patch && patch.n !== S.n && !('colors' in patch)) patch = { ...patch, colors: {}, manual: {} };
   Object.assign(S, patch);
   syncControls();
   cancelAnimationFrame(raf);
@@ -313,9 +334,9 @@ function setState(patch, { hash = true, record = true } = {}) {
 // ---------------- undo / redo ----------------
 // Every change is recorded. Quick runs of changes (a slider drag, scrolling,
 // one button that moves and resizes) are grouped into a single step.
-const HIST_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy'];
-const snap = () => Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]));
-const sameSnap = (a, b) => HIST_KEYS.every(k => a[k] === b[k]);
+const HIST_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
+const snap = () => JSON.parse(JSON.stringify(Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]))));
+const sameSnap = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hist = { list: [], i: -1 };
 let commitT = 0;
 function commit() {
@@ -332,12 +353,12 @@ function scheduleCommit() { clearTimeout(commitT); commitT = setTimeout(commit, 
 function undo() {
   if (commitT) commit();
   if (hist.i <= 0) return;
-  hist.i--; exitPick(); setState({ ...hist.list[hist.i] }, { record: false }); syncHistory();
+  hist.i--; exitPick(); setState(JSON.parse(JSON.stringify(hist.list[hist.i])), { record: false }); syncHistory();
 }
 function redo() {
   if (commitT) commit();
   if (hist.i >= hist.list.length - 1) return;
-  hist.i++; exitPick(); setState({ ...hist.list[hist.i] }, { record: false }); syncHistory();
+  hist.i++; exitPick(); setState(JSON.parse(JSON.stringify(hist.list[hist.i])), { record: false }); syncHistory();
 }
 function syncHistory() {
   $('btnUndo').disabled = hist.i <= 0 && !commitT;
@@ -547,7 +568,8 @@ function drawHover(id) {
   const layer = document.getElementById('hoverLayer');
   if (!layer || id === hoverId) return;
   hoverId = id;
-  const sh = pick && id && !(pick.ids || []).includes(id) && last.res.shapes.find(s => s.id === id);
+  const picking = pick || (activeTab === 1 && S.cs !== 'gray');
+  const sh = picking && id && !(pick ? pick.ids : colorSel).includes(id) && last.res.shapes.find(s => s.id === id);
   layer.innerHTML = sh ? `<polygon points="${sh.poly.map(p => p.join(',')).join(' ')}"/>` : '';
 }
 
@@ -591,6 +613,214 @@ function fitShapes(axis) {
   setState({ size, ...shifted(next, axis === 'x' ? lo - landed : 0, axis === 'y' ? lo - landed : 0) });
 }
 
+
+// ---------------- colour ----------------
+let colorSel = [];                 // shape ids selected on the Color tab
+let colorCache = null;             // { res, items, adj }
+
+const effColor = id => S.manual[id] || S.colors[id];
+
+function colorItems(res) {
+  if (colorCache && colorCache.res === res) return colorCache;
+  const groups = new Map();
+  for (const sg of res.segments) {
+    if (!groups.has(sg.shapeId)) groups.set(sg.shapeId, { id: sg.shapeId, polys: [], area: 0 });
+    const g = groups.get(sg.shapeId); g.polys.push(sg.clip); g.area += Math.abs(signedArea(sg.clip));
+  }
+  colorCache = { res, items: [...groups.values()], adj: null };
+  return colorCache;
+}
+function colorAdj(res) {
+  const c = colorItems(res);
+  if (!c.adj) c.adj = COL.adjacency(c.items);
+  return c.adj;
+}
+const colorOpts = () => ({ style: S.cs, fam: S.fam, acc: S.acc });
+
+// Make sure every visible shape has a colour; returns id -> colour key.
+function ensureColors(res) {
+  if (S.cs === 'gray') return () => 'W';
+  const { items } = colorItems(res);
+  const missing = items.filter(it => !effColor(it.id));
+  if (missing.length) {
+    const adj = colorAdj(res);
+    if (missing.length > items.length * 0.6 && !drag) {
+      S.colors = { ...S.colors, ...COL.randomize(items, adj, { ...colorOpts(), seed: S.seed, locked: S.manual }) };
+    } else {
+      const merged = COL.fillMissing(items, adj, Object.fromEntries(items.map(it => [it.id, effColor(it.id)]).filter(e => e[1])), colorOpts());
+      const add = {}; for (const it of missing) add[it.id] = merged[it.id];
+      S.colors = { ...S.colors, ...add };
+    }
+    if (!drag) writeHash();
+  }
+  return id => effColor(id) || 'W';
+}
+
+function colorConflicts() {
+  if (!last || S.cs === 'gray') return { ids: new Set(), tint: 0, same: 0 };
+  const { items } = colorItems(last.res), adj = colorAdj(last.res);
+  const cols = Object.fromEntries(items.map(it => [it.id, effColor(it.id)]));
+  const cf = COL.conflicts(items, adj, cols, S.cs);
+  return { ids: new Set([...cf.tint, ...cf.same]), tint: cf.tint.size, same: cf.same.size };
+}
+
+function randomizeColors() {
+  if (S.cs === 'gray') return;
+  const { items } = colorItems(last.res), adj = colorAdj(last.res);
+  const seed = (Math.random() * 2 ** 31) >>> 0;
+  const colors = COL.randomize(items, adj, { ...colorOpts(), seed, locked: S.manual });
+  for (const id of Object.keys(S.manual)) delete colors[id];
+  setState({ seed, colors: { ...colors } });
+}
+
+function setStyle(cs) {
+  if (cs === S.cs) return;
+  colorSel = [];
+  setState({ cs, colors: {}, manual: {}, seed: (Math.random() * 2 ** 31) >>> 0 });
+}
+function setFamily(key) {
+  const k = S.cs === 'primary' ? 'fam' : 'acc';
+  if (S[k] === key) return;
+  // keep each shape's tint, swap the colour
+  const swap = m => Object.fromEntries(Object.entries(m).map(([id, c]) => [id, c === 'W' ? c : key + c[1]]));
+  setState({ [k]: key, colors: swap(S.colors), manual: swap(S.manual) });
+}
+function assignColor(key) {
+  if (!colorSel.length) return;
+  const manual = { ...S.manual };
+  for (const id of colorSel) manual[id] = key;
+  setState({ manual });
+}
+function autoSelected() {
+  const manual = { ...S.manual };
+  for (const id of colorSel) delete manual[id];
+  setState({ manual });
+}
+
+function stylePreview(cs) {
+  const sets = {
+    gray: ['W', 'W', 'W', 'W', 'W', 'W'],
+    primary: ['B3', 'B2', 'B1', 'B3', 'B2', 'B3'],
+    mono: ['A3', 'A2', 'A3', 'A1', 'A2', 'A3'],
+    harmony: ['Y3', 'V1', 'A2', 'O3', 'C2', 'R3'],
+  }[cs];
+  const bg = COL.backgroundOf(cs).hex;
+  const r = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${COL.colorHex(c)}"/>`;
+  return `<svg viewBox="0 0 160 90"><rect width="160" height="90" fill="${bg}"/>` +
+    r(6, 6, 70, 46, sets[0]) + r(82, 6, 32, 46, sets[1]) + r(120, 6, 34, 46, sets[2]) +
+    r(6, 58, 34, 26, sets[3]) + r(46, 58, 68, 26, sets[4]) + r(120, 58, 34, 26, sets[5]) +
+    (cs === 'gray' ? '' : `<rect x=".5" y=".5" width="159" height="89" fill="none" stroke="#e2e3e3"/>`) + '</svg>';
+}
+Object.entries(COL.STYLES).forEach(([k, st], i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.cs = k;
+  b.innerHTML = stylePreview(k) + `<span class="lbl">${i + 1}. ${st.label}</span>`;
+  b.onclick = () => setStyle(k);
+  $('styleList').appendChild(b);
+});
+$('btnRandom').onclick = () => randomizeColors();
+$('btnAutoSel').onclick = () => autoSelected();
+$('btnClearManual').onclick = () => setState({ manual: {} });
+
+let panelKey = '';
+function syncColorPanel() {
+  document.querySelectorAll('#styleList button').forEach(b => b.setAttribute('aria-checked', b.dataset.cs === S.cs));
+  const gray = S.cs === 'gray';
+  $('familyGroup').hidden = !(S.cs === 'primary' || S.cs === 'mono');
+  $('randomGroup').hidden = gray;
+  $('shapeGroup').hidden = gray;
+  // families
+  const keys = S.cs === 'primary' ? COL.PRIMARY_KEYS : COL.ACCENT_KEYS;
+  const cur = S.cs === 'primary' ? S.fam : S.acc;
+  const fk = S.cs + '|' + cur;
+  if (fk !== panelKey) {
+    panelKey = fk;
+    $('familyTitle').textContent = S.cs === 'primary' ? 'Primary color' : 'Accent color';
+    $('familyList').innerHTML = (S.cs === 'primary' || S.cs === 'mono') ? keys.map(k =>
+      `<button type="button" role="radio" data-k="${k}" aria-checked="${k === cur}"><span class="dots">${[1, 2, 3].map(t => `<i style="background:${COL.colorHex(k + t)}"></i>`).join('')}</span>${COL.FAMILIES[k].name}</button>`).join('') : '';
+    $('familyList').querySelectorAll('button').forEach(b => { b.onclick = () => setFamily(b.dataset.k); });
+  }
+  $('randomHint').textContent = S.cs === 'harmony'
+    ? 'Follows the brand rules: strong 100 tints sparingly, no Navy 100, Red 100 rarely and only on small shapes, Yellow 300 and Orange 300 favoured for big shapes, and neighbours avoid matching tints and colors.'
+    : 'Follows the brand rules: strong 100 tints sparingly, 200 and 300 tints in near-equal parts, and neighbours avoid matching tints.';
+  // swatches
+  const grid = $('swatchGrid');
+  if (gray) { grid.innerHTML = ''; return; }
+  const allowed = COL.allowedColors(S.cs, S.fam, S.acc);
+  const selCols = new Set(colorSel.map(effColor));
+  const fams = S.cs === 'harmony' ? COL.ACCENT_KEYS : [S.cs === 'primary' ? S.fam : S.acc];
+  grid.className = 'swatches' + (S.cs === 'harmony' ? '' : ' narrow');
+  let h = '';
+  for (const t of [1, 2, 3]) for (const f of fams) {
+    const k = f + t, ok = allowed.includes(k);
+    h += `<button type="button" data-k="${k}" title="${COL.colorName(k)}${ok ? '' : ' (not used in harmony patterns)'}" aria-label="${COL.colorName(k)}" aria-pressed="${colorSel.length > 0 && selCols.size === 1 && selCols.has(k)}" style="background:${COL.colorHex(k)}" ${ok && colorSel.length ? '' : 'disabled'}></button>`;
+  }
+  grid.innerHTML = h;
+  grid.querySelectorAll('button').forEach(b => { b.onclick = () => assignColor(b.dataset.k); });
+  const nManual = Object.keys(S.manual).length;
+  $('selHint').textContent = colorSel.length
+    ? `${colorSel.length} shape${colorSel.length > 1 ? 's' : ''} selected — pick a color${S.cs === 'harmony' ? ' (rows are 100, 200 and 300 tints)' : ''}. Shift-click to add or remove shapes, Esc to clear.`
+    : `Click a shape to choose its color. Shift-click to pick several.${nManual ? ` ${nManual} shape${nManual > 1 ? 's have' : ' has'} a color picked by hand; Randomize keeps ${nManual > 1 ? 'them' : 'it'}.` : ''}`;
+  $('btnAutoSel').disabled = !colorSel.some(id => S.manual[id]);
+  $('btnClearManual').disabled = !nManual;
+}
+
+function colorStatus(res) {
+  const { items } = colorItems(res);
+  const cf = colorConflicts();
+  const n = items.length || 1, cnt = { 1: 0, 2: 0, 3: 0 };
+  if (S.cs !== 'gray') for (const it of items) { const c = effColor(it.id); if (c) cnt[c[1]]++; }
+  const pct = t => Math.round(cnt[t] / n * 100);
+  $('status').innerHTML =
+    `<span><b>${items.length}</b> shapes</span><span>${COL.STYLES[S.cs].label}</span>` +
+    (S.cs === 'gray' ? '' : `<span>Tints: 100 · ${pct(1)}% · 200 · ${pct(2)}% · 300 · ${pct(3)}%</span>`) +
+    (cf.tint ? `<span class="warn" title="Outlined in orange. Try Randomize, or pick a different tint.">⚠ ${cf.tint} shapes share a tint with a neighbour</span>` : '') +
+    (cf.same ? `<span class="warn" title="Outlined in orange. In harmony patterns neighbours should use different colors.">⚠ ${cf.same} shapes share a color with a neighbour</span>` : '');
+}
+
+
+// ---------------- export ----------------
+const EXP = (() => { try { return { fmt: 'png', scale: 1, ppi: 300, ...JSON.parse(localStorage.getItem('bsmh-export') || '{}') }; } catch { return { fmt: 'png', scale: 1, ppi: 300 }; } })();
+const saveExp = () => { try { localStorage.setItem('bsmh-export', JSON.stringify(EXP)); } catch { /* private mode */ } };
+
+function exportShapes() {
+  const res = last.res, colorOf = ensureColors(res);
+  return res.segments.map(sg => { const k = colorOf(sg.shapeId); return { d: sg.d, hex: COL.colorHex(k), cmyk: COL.colorCmyk(k) }; });
+}
+function exportName(ext) {
+  const style = { gray: 'gray300', primary: 'primary-' + COL.FAMILIES[S.fam].name, mono: 'mono-' + COL.FAMILIES[S.acc].name, harmony: 'harmony' }[S.cs];
+  const sc = ext === 'png' && EXP.scale === 2 ? '@2x' : '';
+  return `BSMH-pattern-${String(S.n).padStart(2, '0')}-${style}-${S.W}x${S.H}${sc}.${ext}`.replace(/\s+/g, '').toLowerCase().replace('bsmh', 'BSMH');
+}
+function syncExport() {
+  document.querySelectorAll('#fmtList button').forEach(b => b.setAttribute('aria-checked', b.dataset.fmt === EXP.fmt));
+  document.querySelectorAll('#scaleList button').forEach(b => b.setAttribute('aria-checked', +b.dataset.scale === EXP.scale));
+  $('pngOpts').hidden = EXP.fmt !== 'png';
+  $('pdfOpts').hidden = EXP.fmt !== 'pdf';
+  $('ppi').value = EXP.ppi;
+  const inch = v => (v / EXP.ppi).toFixed(2), mm = v => (v / EXP.ppi * 25.4).toFixed(1);
+  $('pdfSize').textContent = `Page size: ${inch(S.W)} × ${inch(S.H)} in (${mm(S.W)} × ${mm(S.H)} mm). Vector shapes in the brand CMYK values. To print bigger, make the zone bigger in pixels.`;
+  $('fmtHint').textContent = {
+    png: `Image for screens, ${S.W * EXP.scale} × ${S.H * EXP.scale} px.`,
+    svg: 'Vector file for the web or to edit in Illustrator or Figma. Screen (RGB) colors.',
+    pdf: 'Vector PDF for print, using the brand CMYK values from the guidelines.',
+  }[EXP.fmt];
+  $('exportName').textContent = exportName(EXP.fmt);
+}
+document.querySelectorAll('#fmtList button').forEach(b => { b.onclick = () => { EXP.fmt = b.dataset.fmt; saveExp(); syncExport(); }; });
+document.querySelectorAll('#scaleList button').forEach(b => { b.onclick = () => { EXP.scale = +b.dataset.scale; saveExp(); syncExport(); }; });
+$('ppi').onchange = e => { EXP.ppi = clamp(Math.round(+e.target.value || 300), 36, 1200); saveExp(); syncExport(); };
+$('btnExport').onclick = async () => {
+  const shapes = exportShapes(), bg = COL.backgroundOf(S.cs);
+  const title = `BSMH pattern ${String(S.n).padStart(2, '0')}`;
+  try {
+    if (EXP.fmt === 'svg') download(new Blob([toSVG({ W: S.W, H: S.H, bg, shapes, title })], { type: 'image/svg+xml' }), exportName('svg'));
+    else if (EXP.fmt === 'png') download(await toPNG(toSVG({ W: S.W, H: S.H, bg, shapes, title }), S.W, S.H, EXP.scale), exportName('png'));
+    else download(toPDF({ W: S.W, H: S.H, bg, shapes, ppi: EXP.ppi, title }), exportName('pdf'));
+    flash(`Downloaded ${exportName(EXP.fmt)}`);
+  } catch (err) { flash('Export failed: ' + err.message); }
+};
+
 let flashT = 0;
 function flash(msg) {
   const t = $('toast');
@@ -601,12 +831,23 @@ function flash(msg) {
 // ---------------- interaction ----------------
 let drag = null;
 stage.addEventListener('pointerdown', e => {
+  if (activeTab !== 0) {
+    // outside the Pattern tab the pattern stays put; on the Color tab a click picks shapes
+    if (activeTab === 1 && S.cs !== 'gray') {
+      const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
+      if (!sid) colorSel = [];
+      else if (e.shiftKey) colorSel = colorSel.includes(sid) ? colorSel.filter(x => x !== sid) : [...colorSel, sid];
+      else colorSel = colorSel.length === 1 && colorSel[0] === sid ? [] : [sid];
+      render();
+    }
+    return;
+  }
   stage.setPointerCapture(e.pointerId); stage.classList.add('dragging'); stage.focus();
   drag = { x: e.clientX, y: e.clientY, st: { ...S, sx: 1, sy: 1 }, moved: false, target: e.target, lines: linesAround(S, 0.6) };
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) {
-    if (pick) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
+    if (pick || (activeTab === 1 && S.cs !== 'gray')) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
     return;
   }
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
@@ -643,11 +884,12 @@ const endDrag = () => {
   if (d.moved) { writeHash(); commit(); }
 };
 stage.addEventListener('pointerup', endDrag);
-stage.addEventListener('pointerleave', () => { if (pick) drawHover(null); });
+stage.addEventListener('pointerleave', () => drawHover(null));
 stage.addEventListener('pointercancel', endDrag);
 
 stage.addEventListener('wheel', e => {
   e.preventDefault();
+  if (activeTab !== 0) return;
   const f = Math.exp(-e.deltaY * 0.0015);
   const size = clamp(S.size * f, 10, 2000);
   // keep the pattern point under the cursor fixed
@@ -669,9 +911,16 @@ const SHORTCUTS = [
     [kb(SHIFT, MOD, 'Z') + ' / ' + kb(MOD, 'Y'), 'Redo'],
     [kb(ALT, '1') + '–' + kb('5'), 'Switch tabs (Pattern, Color, Photo, Text, Export)'],
     [kb('?'), 'Show this guide'],
-    [kb('Esc'), 'Close dialogs / leave Fit to shapes'],
+    [kb('Esc'), 'Close dialogs / leave Fit to shapes / clear selection'],
   ]],
-  ['Pattern', [
+  ['Color tab', [
+    [kb('1') + '–' + kb('4'), 'Choose the color style'],
+    [kb('R'), 'Randomize colors'],
+    ['Click / ' + kb(SHIFT) + ' + click', 'Select a shape / add to the selection'],
+    [kb('1') + kb('2') + kb('3'), 'With shapes selected: set their tint to 100, 200 or 300'],
+    [kb('⌫'), 'Selected shapes back to auto color'],
+  ]],
+  ['Pattern tab', [
     [kb('1') + '–' + kb('7'), 'Choose pattern 01–07'],
     [kb('R') + ' / ' + kb(SHIFT, 'R'), 'Next / previous rotation'],
     [kb('=') + ' / ' + kb('−'), 'Bigger / smaller (5%)'],
@@ -679,13 +928,13 @@ const SHORTCUTS = [
     [kb(']') + ' / ' + kb('['), 'Gap +1 / −1 px'],
     [kb(SHIFT, ']') + ' / ' + kb(SHIFT, '['), 'Gap +5 / −5 px'],
   ]],
-  ['Moving', [
+  ['Moving (Pattern tab)', [
     ['Drag', 'Move the pattern'],
     [kb(SHIFT) + ' + drag', 'Lock the move to 0°, 45° or 90°'],
     ['Scroll', 'Resize around the pointer'],
     [kb('←') + kb('↑') + kb('→') + kb('↓'), 'Line the nearest pattern line up with that edge'],
   ]],
-  ['Alignment', [
+  ['Alignment (Pattern tab)', [
     [kb('C'), 'Center pattern'],
     [kb('A'), 'Align nearest edges'],
     [kb('F') + ' / ' + kb(SHIFT, 'F'), 'Fit top & bottom / left & right'],
@@ -694,7 +943,7 @@ const SHORTCUTS = [
   ]],
 ];
 const keySection = ([h, rows]) => `<section><h3>${h}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>`;
-$('keysBody').innerHTML = `<div class="col">${SHORTCUTS.slice(0, 2).map(keySection).join('')}</div><div class="col">${SHORTCUTS.slice(2).map(keySection).join('')}</div>`;
+$('keysBody').innerHTML = `<div class="col">${[0, 2, 3].map(i => keySection(SHORTCUTS[i])).join('')}</div><div class="col">${[1, 4].map(i => keySection(SHORTCUTS[i])).join('')}</div>`;
 const keysDialog = $('keysDialog');
 const openKeys = () => { if (!keysDialog.open) keysDialog.showModal(); };
 $('btnKeys').onclick = openKeys;
@@ -719,8 +968,26 @@ document.addEventListener('keydown', e => {
   }
   // tabs: Alt/Option + 1–6 (by key position, since Option changes the character on a Mac)
   if (e.altKey && !mod && /^Digit[1-6]$/.test(e.code)) { e.preventDefault(); selectTab(+e.code.slice(5) - 1); return; }
-  if (e.key === 'Escape') { if (pick) exitPick(); return; }
+  if (e.key === 'Escape') { if (pick) exitPick(); if (colorSel.length) { colorSel = []; render(); } return; }
   if (typing || mod || keysDialog.open) return;
+  if ((e.key === '?' || (e.key === '/' && e.shiftKey))) { e.preventDefault(); openKeys(); return; }
+  if (activeTab === 1) {
+    const k = e.key.toLowerCase();
+    if (k === 'r' && !e.altKey) { e.preventDefault(); randomizeColors(); return; }
+    if (/^[1-4]$/.test(e.key) && !colorSel.length) { e.preventDefault(); setStyle(Object.keys(COL.STYLES)[+e.key - 1]); return; }
+    if (/^[1-3]$/.test(e.key) && colorSel.length && S.cs !== 'gray') {
+      // set the tint of the selected shapes, keeping each one's colour
+      e.preventDefault();
+      const manual = { ...S.manual };
+      for (const id of colorSel) { const c = effColor(id); if (c) manual[id] = c[0] + e.key; }
+      if (S.cs === 'harmony' && e.key === '1') for (const id of colorSel) if (manual[id] === 'N1') manual[id] = 'N2';
+      setState({ manual });
+      return;
+    }
+    if ((e.key === 'Backspace' || e.key === 'Delete') && colorSel.length) { e.preventDefault(); autoSelected(); return; }
+    return;
+  }
+  if (activeTab !== 0) return;
   if (e.target === dial && e.key.startsWith('Arrow')) return;   // the dial uses arrows itself
 
   const arrows = { ArrowLeft: [-1, 0, 'L'], ArrowRight: [1, 0, 'R'], ArrowUp: [0, -1, 'T'], ArrowDown: [0, 1, 'B'] };
@@ -736,7 +1003,6 @@ document.addEventListener('keydown', e => {
   const digit = /^Digit([1-7])$/.exec(e.code);
   if (digit && !e.shiftKey) { e.preventDefault(); document.querySelector(`#patternList button[data-n="${digit[1]}"]`).click(); return; }
   const act = {
-    '?': openKeys, '/': () => e.shiftKey && openKeys(),
     r: () => stepRotation(e.shiftKey ? -1 : 1),
     '=': () => setState({ size: clamp(S.size * (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
     '+': () => setState({ size: clamp(S.size * (e.shiftKey ? 1.01 : 1.05), 10, 2000) }),
@@ -757,8 +1023,14 @@ document.addEventListener('keydown', e => {
 new ResizeObserver(() => render()).observe(stage);
 
 // ---------------- state in the URL ----------------
+const encMap = m => Object.entries(m).map(([id, c]) => `${id}~${c}`).join(',');
+const decMap = v => Object.fromEntries((v || '').split(',').filter(Boolean).map(x => x.split('~')).filter(([id, c]) => id && /^([BMGYORVNAC][123]|W)$/.test(c)));
 function writeHash() {
-  const q = NUM_KEYS.filter(k => !((k === 'sx' || k === 'sy') && S[k] === 1)).map(k => `${k}=${+S[k].toFixed(5)}`).join('&');
+  let q = NUM_KEYS.filter(k => !((k === 'sx' || k === 'sy') && S[k] === 1)).map(k => `${k}=${+S[k].toFixed(5)}`).join('&');
+  if (S.cs !== 'gray') {
+    q += `&cs=${S.cs}&fam=${S.fam}&acc=${S.acc}&seed=${S.seed}&col=${encMap(S.colors)}`;
+    if (Object.keys(S.manual).length) q += `&man=${encMap(S.manual)}`;
+  }
   history.replaceState(null, '', '#' + q);
 }
 function readHash() {
@@ -767,6 +1039,12 @@ function readHash() {
     const [k, v] = part.split('=');
     if (!k || v === undefined) continue;
     if (NUM_KEYS.includes(k) && isFinite(+v)) o[k] = +v;
+    else if (k === 'cs' && ['gray', 'primary', 'mono', 'harmony'].includes(v)) o.cs = v;
+    else if (k === 'fam' && /^[BMG]$/.test(v)) o.fam = v;
+    else if (k === 'acc' && /^[YORVNAC]$/.test(v)) o.acc = v;
+    else if (k === 'seed' && isFinite(+v)) o.seed = +v;
+    else if (k === 'col') o.colors = decMap(v);
+    else if (k === 'man') o.manual = decMap(v);
   }
   if (o.n && !PATTERNS[o.n - 1]) delete o.n;
   if ('gap' in o) o.gap = Math.round(o.gap);
@@ -781,11 +1059,9 @@ window.PatternStudio = {
   version: VERSION,
   get: () => ({ ...S }),
   set: patch => setState(patch),
-  svg: () => {
-    const { st, res } = last;
-    return `<svg xmlns="${NS}" width="${st.W}" height="${st.H}" viewBox="0 0 ${st.W} ${st.H}"><rect width="100%" height="100%" fill="${LOOK.bg}"/>` +
-      res.segments.map(s => `<path d="${s.d}" fill="${LOOK.fill}"/>`).join('') + '</svg>';
-  },
+  svg: () => toSVG({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes() }),
+  pdf: ppi => toPDF({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes(), ppi: ppi || EXP.ppi }),
+  randomizeColors, setStyle, selectTab, colorConflicts: () => { const c = colorConflicts(); return { tint: c.tint, same: c.same }; },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
   alignEdges: () => alignBest(), alignEdge, undo, redo, history: () => ({ steps: hist.list.length, at: hist.i }), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
   stretchToEdges, rotations: () => allowedRotations(pattern()),

@@ -164,3 +164,30 @@ kbd { font: inherit; font-size: 11px; font-weight: 700; display: inline-block; m
 
 .stage.picking { cursor: pointer; }
 .stage.picking.dragging { cursor: grabbing; }
+
+/* ---- v0.2: color + export ---- */
+button.wide.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 700; margin-top: 0; }
+button.wide.primary:hover { background: #00287f; border-color: #00287f; }
+.styles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.styles button { font: inherit; font-size: 12px; text-align: left; padding: 6px; border: 0; border-radius: 8px; background: #fff; cursor: pointer; box-shadow: 0 0 0 1px var(--line); display: flex; flex-direction: column; gap: 6px; }
+.styles button:hover { box-shadow: 0 0 0 2px var(--blue200); }
+.styles button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--blue); }
+.styles svg { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: 4px; }
+.styles .lbl { line-height: 1.25; padding: 0 2px 2px; }
+.families { display: flex; flex-wrap: wrap; gap: 6px; }
+.families button { font: inherit; font-size: 12px; display: flex; align-items: center; gap: 6px; padding: 5px 9px 5px 5px; border: 1px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; }
+.families button:hover { border-color: var(--blue200); }
+.families button[aria-checked="true"] { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue) inset; font-weight: 700; }
+.families .dots { display: inline-flex; }
+.families .dots i { width: 12px; height: 12px; border-radius: 50%; display: block; margin-left: -3px; box-shadow: 0 0 0 1.5px #fff; }
+.families .dots i:first-child { margin-left: 0; }
+.swatches { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin: 10px 0; }
+.swatches.narrow { grid-template-columns: repeat(3, 1fr); }
+.swatches button { aspect-ratio: 1; border: 0; border-radius: 6px; cursor: pointer; box-shadow: 0 0 0 1px rgba(0,0,0,.08) inset; position: relative; padding: 0; }
+.swatches.narrow button { aspect-ratio: auto; height: 38px; }
+.swatches button:hover { box-shadow: 0 0 0 2px var(--blue200); }
+.swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--blue), 0 0 0 4px #fff inset; }
+.swatches button:disabled { opacity: .25; cursor: default; }
+.swatches .lvl { grid-column: 1 / -1; font-size: 11px; color: var(--gray100); margin-top: 2px; }
+#selBtns { margin-top: 4px; }
+.stage.coloring { cursor: pointer; }

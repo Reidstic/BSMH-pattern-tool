@@ -17,6 +17,38 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.2.0] – 2026-12-04
+
+Colour milestone, plus a first version of Export.
+
+### Added
+- **Color tab** with the four color styles from the guidelines:
+  1. **White on Gray 300**
+  2. **Primary tints on white**, in BS Blue, MH Blue or Green
+  3. **Accent · monochrome**, in one of the seven accent colors
+  4. **Accent · harmony**, using all accent colors
+- **Randomize colors** (or R): tries many colorings and keeps the one that best follows the rules.
+  - 100 tints sparingly, with 200 and 300 tints in near-equal parts and 300 slightly favored.
+  - Strong tints kept off the largest shapes.
+  - Neighbours avoid sharing a tint.
+  - Harmony only: neighbours also avoid sharing a color, there's no Navy 100, Red 100 appears rarely and only on small shapes, and Yellow 300 and Orange 300 are favored for big shapes.
+- **Pick colors by hand:** click a shape (Shift-click for several) and choose any color the style allows.
+  - Keys 1–3 set the selected shapes' tint.
+  - Hand-picked colors survive Randomize. **Back to auto** and **Clear all picks** undo them.
+- Rule checks on the Color tab:
+  - Neighbours sharing a tint, or a color in harmony patterns, are outlined in orange and counted in the status bar.
+  - The status bar shows the tint mix.
+- Colors stay with their shapes when the pattern is moved, resized or rotated. Shapes that come into view get colors that fit their neighbours. Changing the pattern starts the colors over.
+- **Export tab:**
+  - **PNG** at 1× or 2×.
+  - **SVG** (vector, screen colors).
+  - **PDF for print:** vector, with the brand CMYK values from the guidelines. The page size comes from the zone's pixel size and a ppi setting (default 300).
+- Colors, style and hand-picked colors are saved in the page link and covered by undo/redo.
+
+### Changed
+- Tiny-shape warning: an edge piece now has to be small in absolute terms too (under about 4.5% of the zone's short edge) as well as much thinner than a typical whole shape. Big pieces next to very big shapes no longer count.
+- On the Color, Photo, Text and Export tabs the pattern stays put: dragging and scrolling only move it on the Pattern tab. Pattern-only shortcuts work only on the Pattern tab.
+
 ## [0.1.13] – 2026-12-03
 
 ### Changed

@@ -503,13 +503,16 @@ export function buildPattern(st) {
       });
     });
   }
-  // Tiny pieces: much thinner than a typical whole shape in this crop.
   const ref = segments.filter(s => s.whole).map(s => s.thick).sort((a, b) => a - b);
   const all = segments.map(s => s.thick).sort((a, b) => a - b);
   const pool = ref.length >= 3 ? ref : all;
   const median = pool.length ? pool[Math.floor(pool.length / 2)] : 0;
   let tiny = 0;
-  for (const s of segments) { s.tiny = !s.whole && s.thick < median * 0.3; if (s.tiny) tiny++; }
+  // A cut piece is "tiny" when it's much thinner than a typical whole shape
+  // in this crop AND small in absolute terms (under ~4.5% of the zone's
+  // short edge), so big pieces next to very big shapes don't count.
+  const floor = Math.min(st.W, st.H) * 0.045;
+  for (const s of segments) { s.tiny = !s.whole && s.thick < median * 0.3 && s.thick < floor; if (s.tiny) tiny++; }
   const maxGap = gapLimit(st);
   return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap };
 }

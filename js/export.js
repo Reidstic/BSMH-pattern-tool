@@ -1,0 +1,104 @@
+// Export: SVG (vector, screen colours), PNG (1x/2x) and a print PDF
+// (vector, brand CMYK values, sized from the zone's pixel size and a ppi).
+
+// shapes: [{ d, hex, cmyk }], bg: { hex, cmyk }
+export function toSVG({ W, H, bg, shapes, title = 'BSMH pattern' }) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+    `<title>${title}</title>` +
+    `<rect width="${W}" height="${H}" fill="${bg.hex}"/>` +
+    shapes.map(s => `<path d="${s.d}" fill="${s.hex}"/>`).join('') + '</svg>';
+}
+
+export function toPNG(svg, W, H, scale = 1) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = Math.round(W * scale); c.height = Math.round(H * scale);
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => (b ? resolve(b) : reject(new Error('PNG export failed'))), 'image/png');
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not draw the pattern')); };
+    img.src = url;
+  });
+}
+
+// ---- PDF ----
+// Our path data only uses M, L, A (corner fillets, never > 180°) and Z.
+function pathToPdf(d, f) {
+  const tok = d.match(/[MLAZ]|-?\d*\.?\d+(?:e-?\d+)?/gi);
+  let i = 0, cx = 0, cy = 0, sx = 0, sy = 0, out = '';
+  const num = () => +tok[i++];
+  while (i < tok.length) {
+    const c = tok[i++];
+    if (c === 'M') { cx = sx = num(); cy = sy = num(); out += `${f(cx)} ${f(cy)} m\n`; }
+    else if (c === 'L') { cx = num(); cy = num(); out += `${f(cx)} ${f(cy)} l\n`; }
+    else if (c === 'Z' || c === 'z') { out += 'h\n'; cx = sx; cy = sy; }
+    else if (c === 'A') {
+      const r = num(); num(); num(); num(); const sweep = num(); const x = num(), y = num();
+      const dx = x - cx, dy = y - cy, dl = Math.hypot(dx, dy);
+      if (dl < 1e-9 || r < 1e-9) { cx = x; cy = y; continue; }
+      const rr = Math.max(r, dl / 2), h = Math.sqrt(Math.max(0, rr * rr - dl * dl / 4));
+      const mx = (cx + x) / 2, my = (cy + y) / 2;
+      // centre is on the side given by the sweep direction (small arc)
+      const s = sweep ? 1 : -1;
+      const ox = mx - s * h * dy / dl, oy = my + s * h * dx / dl;
+      const th = 2 * Math.asin(Math.min(1, dl / (2 * rr)));
+      const k = 4 / 3 * Math.tan(th / 4) * rr;
+      // tangent directions at both ends (perpendicular to the radius, in sweep direction)
+      const t1x = -s * (cy - oy) / rr, t1y = s * (cx - ox) / rr;
+      const t2x = -s * (y - oy) / rr, t2y = s * (x - ox) / rr;
+      out += `${f(cx + t1x * k)} ${f(cy + t1y * k)} ${f(x - t2x * k)} ${f(y - t2y * k)} ${f(x)} ${f(y)} c\n`;
+      cx = x; cy = y;
+    }
+  }
+  return out;
+}
+
+export function toPDF({ W, H, bg, shapes, ppi = 300, title = 'BSMH pattern' }) {
+  const s = 72 / ppi, Wpt = W * s, Hpt = H * s;
+  const f = v => (Math.round(v * 1000) / 1000).toString();
+  const k = c => c.map(v => f(v / 100)).join(' ') + ' k\n';
+  let content = `q\n${f(s)} 0 0 ${f(-s)} 0 ${f(Hpt)} cm\n`;
+  content += k(bg.cmyk) + `0 0 ${f(W)} ${f(H)} re f\n`;
+  // group shapes by colour to keep the file small
+  const byColor = new Map();
+  for (const sh of shapes) { const key = sh.cmyk.join(','); if (!byColor.has(key)) byColor.set(key, []); byColor.get(key).push(sh); }
+  for (const [key, list] of byColor) {
+    content += k(key.split(',').map(Number));
+    for (const sh of list) content += pathToPdf(sh.d, f);
+    content += 'f\n';
+  }
+  content += 'Q\n';
+  const esc = t => t.replace(/[\\()]/g, m => '\\' + m);
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(Wpt)} ${f(Hpt)}] /TrimBox [0 0 ${f(Wpt)} ${f(Hpt)}] /Contents 4 0 R /Resources << >> >>`,
+    `<< /Length ${new TextEncoder().encode(content).length} >>\nstream\n${content}endstream`,
+    `<< /Title (${esc(title)}) /Creator (BSMH Pattern Studio) /Producer (BSMH Pattern Studio) >>`,
+  ];
+  let pdf = '%PDF-1.4\n%âãÏÓ\n';
+  const offs = [];
+  const enc = new TextEncoder();
+  let bytes = enc.encode(pdf).length;
+  const parts = [pdf];
+  objs.forEach((o, i) => {
+    offs.push(bytes);
+    const chunk = `${i + 1} 0 obj\n${o}\nendobj\n`;
+    parts.push(chunk); bytes += enc.encode(chunk).length;
+  });
+  const xref = `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+  parts.push(xref + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${bytes}\n%%EOF\n`);
+  return new Blob(parts.map(p => enc.encode(p)), { type: 'application/pdf' });
+}
+
+export function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}

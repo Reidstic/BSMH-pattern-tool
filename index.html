@@ -106,8 +106,31 @@
         </section>
       </div>
 
-      <div class="pane soon" id="pane-color" role="tabpanel" aria-labelledby="tab-color" hidden>
-        <h2>Color</h2><p>Coming next: apply brand colors to shapes, following the pattern color rules.</p>
+      <div class="pane" id="pane-color" role="tabpanel" aria-labelledby="tab-color" hidden>
+        <section class="group">
+          <h2>Color style</h2>
+          <div class="styles" id="styleList" role="radiogroup" aria-label="Color style"></div>
+        </section>
+
+        <section class="group" id="familyGroup">
+          <h2 id="familyTitle">Color</h2>
+          <div class="families" id="familyList" role="radiogroup"></div>
+        </section>
+
+        <section class="group" id="randomGroup">
+          <button id="btnRandom" type="button" class="wide primary">Randomize colors</button>
+          <p class="hint" id="randomHint">Follows the brand rules: strong 100 tints sparingly, 200 and 300 tints in near-equal parts, and no matching tints side by side.</p>
+        </section>
+
+        <section class="group" id="shapeGroup">
+          <h2>Shape colors</h2>
+          <p class="hint" id="selHint">Click a shape to choose its color. Shift-click to pick several.</p>
+          <div class="swatches" id="swatchGrid" role="group" aria-label="Colors for the selected shapes"></div>
+          <div class="btns" id="selBtns">
+            <button id="btnAutoSel" type="button" title="Let Randomize choose these shapes' colors again">Back to auto</button>
+            <button id="btnClearManual" type="button" title="Forget every color you picked by hand">Clear all picks</button>
+          </div>
+        </section>
       </div>
       <div class="pane soon" id="pane-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
         <h2>Photo</h2><p>Coming soon: place photography inside shapes.</p>
@@ -115,8 +138,35 @@
       <div class="pane soon" id="pane-text" role="tabpanel" aria-labelledby="tab-text" hidden>
         <h2>Text</h2><p>Coming soon: text zones and headlines in BSMH Sans Headline ExtraBold.</p>
       </div>
-      <div class="pane soon" id="pane-export" role="tabpanel" aria-labelledby="tab-export" hidden>
-        <h2>Export</h2><p>Coming soon: PNG, JPG, SVG and PDF exports.</p>
+      <div class="pane" id="pane-export" role="tabpanel" aria-labelledby="tab-export" hidden>
+        <section class="group">
+          <h2>Format</h2>
+          <div class="chips" id="fmtList" role="radiogroup" aria-label="File format">
+            <button type="button" role="radio" data-fmt="png">PNG</button>
+            <button type="button" role="radio" data-fmt="svg">SVG</button>
+            <button type="button" role="radio" data-fmt="pdf">PDF for print</button>
+          </div>
+          <p class="hint" id="fmtHint"></p>
+        </section>
+
+        <section class="group" id="pngOpts">
+          <h2>Resolution</h2>
+          <div class="chips" id="scaleList" role="radiogroup" aria-label="PNG resolution">
+            <button type="button" role="radio" data-scale="1">1×</button>
+            <button type="button" role="radio" data-scale="2">2×</button>
+          </div>
+        </section>
+
+        <section class="group" id="pdfOpts">
+          <h2>Print size</h2>
+          <label class="field"><span>Resolution the zone was sized for (ppi)</span><input type="number" id="ppi" min="36" max="1200" step="1" value="300"></label>
+          <p class="hint" id="pdfSize"></p>
+        </section>
+
+        <section class="group">
+          <button id="btnExport" type="button" class="wide primary">Download</button>
+          <p class="hint" id="exportName"></p>
+        </section>
       </div>
     </aside>
 

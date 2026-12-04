@@ -15,7 +15,7 @@ The result has equal gaps between shapes, an outer margin equal to the gap, and 
 
 `0.x` versions are work in progress. `1.0.0` is the build delivered to the client. See [CHANGELOG.md](CHANGELOG.md).
 
-The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Only the Pattern tab works so far (0.1.x).
+The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Pattern, Color and Export work. Photo, Text and Motion are still to come.
 
 ## Using it
 
@@ -32,6 +32,22 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
   - **Align nearest edges** lines up as many edges as it can from the nearest lines, moving and, if that helps, resizing slightly (never stretching).
 - The status bar shows which edges (T B L R) line up with the pattern, and warns about tiny edge pieces (outlined in orange on the preview) and oversized gaps.
 - The page URL stores the current settings, so a link reopens the same crop.
+
+## Color
+
+There are four styles, as in the guidelines (§3.7):
+1. White on Gray 300
+2. Primary tints (BS Blue, MH Blue or Green) on white
+3. Accent monochrome on white
+4. Accent harmony on white
+
+**Randomize** follows the tint and color rules in `js/color.js`. Click shapes to pick colors by hand; hand-picked colors survive Randomize. Neighbours that break the rules are outlined in orange.
+
+## Export
+
+- **PNG:** 1× or 2×.
+- **SVG:** vector, RGB.
+- **PDF for print:** vector, brand CMYK values. The page size is the zone's pixels divided by the ppi setting.
 
 ## Undo and shortcuts
 
@@ -90,6 +106,8 @@ css/app.css         styles (BSMH Sans via @font-face)
 js/app.js           UI and interaction
 js/geometry.js      clip → divide → offset → round engine, snapping helpers
 js/patterns.js      generated pattern geometry
+js/color.js         brand palette (hex + CMYK), color rules, randomizer
+js/export.js        SVG / PNG / CMYK PDF export
 js/version.js       current version
 fonts/              BSMH Sans webfonts (client-licensed)
 reference/          original pattern SVGs from the brand team
