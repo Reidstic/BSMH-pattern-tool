@@ -183,8 +183,66 @@
           <label class="check"><input type="checkbox" id="showPhotoWarn" checked> Outline photos that need a look</label>
         </section>
       </div>
-      <div class="pane soon" id="pane-text" role="tabpanel" aria-labelledby="tab-text" hidden>
-        <h2>Text</h2><p>Coming soon: text zones and headlines in BSMH Sans Headline ExtraBold.</p>
+      <div class="pane" id="pane-text" role="tabpanel" aria-labelledby="tab-text" hidden>
+        <section class="group" id="txtIntro">
+          <h2>Add text</h2>
+          <p class="hint top">Click a shape to put a headline in it, or draw a text box for a label, headline, lead and body text.</p>
+          <button type="button" id="btnDrawBox" class="wide">Draw text box</button>
+          <p class="hint" id="drawBoxHint">Drag on the canvas. Edges snap to pattern lines (hold Alt to place freely). One text box per design; it cuts the pattern like any shape.</p>
+        </section>
+
+        <section class="group" id="txtShapeGroup" hidden>
+          <h2>Headline in a shape</h2>
+          <div id="txtRecolor" hidden>
+            <p class="hint warn-box">Text can only go on a white or 100-tint shape (accessibility rules). Change this shape to:</p>
+            <div class="swatches narrow" id="txtRecolorSw"></div>
+          </div>
+          <div id="txtShapeEdit">
+            <textarea id="txtShapeText" rows="3" placeholder="Type a headline" spellcheck="true"></textarea>
+            <h3 class="sub">Alignment</h3>
+            <div class="chips" id="txtShapeAlign" role="radiogroup" aria-label="Alignment">
+              <button type="button" role="radio" data-v="left">Left</button>
+              <button type="button" role="radio" data-v="center">Center</button>
+            </div>
+            <div id="txtShapeColorWrap"><h3 class="sub">Color</h3><div class="chips colors" id="txtShapeColor" role="radiogroup" aria-label="Text color"></div></div>
+            <h3 class="sub">Size</h3>
+            <div class="slider-row">
+              <input type="range" id="txtShapeSize" min="8" max="300" step="1" aria-label="Headline size">
+              <input type="number" id="txtShapeSizeNum" min="8" max="300" step="1" aria-label="Headline size in points">
+              <span class="unit">pt</span>
+            </div>
+            <p class="hint" id="txtShapeFit"></p>
+          </div>
+          <div class="btns" style="margin-top:12px">
+            <button type="button" id="btnTxtRemove" class="danger">Remove text</button>
+            <button type="button" id="btnTxtDone">Done</button>
+          </div>
+        </section>
+
+        <section class="group" id="txtBoxGroup" hidden>
+          <h2>Text box</h2>
+          <h3 class="sub" style="margin-top:0">Fill</h3>
+          <div class="swatches narrow" id="boxFill"></div>
+          <label class="check" id="boxOutlineWrap"><input type="checkbox" id="boxOutline"> Outline (Gray 200)</label>
+          <h3 class="sub">Alignment</h3>
+          <div class="chips" id="boxAlign" role="radiogroup" aria-label="Text alignment">
+            <button type="button" role="radio" data-v="tl">Top left</button>
+            <button type="button" role="radio" data-v="ml">Middle left</button>
+            <button type="button" role="radio" data-v="cc">Centered</button>
+          </div>
+          <h3 class="sub">Text size</h3>
+          <div class="slider-row">
+            <input type="range" id="boxSize" min="8" max="300" step="1" aria-label="Headline size">
+            <input type="number" id="boxSizeNum" min="8" max="300" step="1" aria-label="Headline size in points">
+            <span class="unit">pt</span>
+          </div>
+          <p class="hint" id="boxFit"></p>
+          <div id="boxFields"></div>
+          <div class="btns" style="margin-top:12px">
+            <button type="button" id="btnBoxDelete" class="danger">Delete text box</button>
+            <button type="button" id="btnBoxDone">Done</button>
+          </div>
+        </section>
       </div>
       <div class="pane" id="pane-export" role="tabpanel" aria-labelledby="tab-export" hidden>
         <section class="group">

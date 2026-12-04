@@ -236,3 +236,21 @@ button.wide.primary:disabled { opacity: 1; }
 .mode button:hover { color: var(--ink); }
 .mode button[aria-checked="true"] { background: #fff; color: var(--blue); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 button.wide.active { background: var(--blue); border-color: var(--blue); color: #fff; }
+
+/* ---- text tab ---- */
+#pane-text textarea, #pane-text input[type="text"] { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; line-height: 1.35; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; background: #fff; color: var(--ink); }
+#pane-text textarea:focus, #pane-text input[type="text"]:focus { outline: 2px solid var(--blue200); border-color: var(--blue); }
+.tfield { margin-top: 14px; }
+.tfield > span { display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; }
+.tfield > span small { font-weight: 400; color: var(--gray100); margin-left: 4px; }
+.tfield .chips { margin-top: 6px; }
+.chips.colors button { display: inline-flex; align-items: center; gap: 6px; }
+.chips.colors button i { width: 11px; height: 11px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.15) inset; }
+.hint.warn-box { color: #8A3D00; background: var(--orange300); box-shadow: 0 0 0 1px var(--orange200) inset; border-radius: 4px; padding: 6px 8px; margin: 0 0 8px; }
+.swatches button .nm { position: absolute; left: 0; right: 0; bottom: -16px; font-size: 10px; color: var(--gray100); text-align: center; white-space: nowrap; }
+#boxFill, #txtRecolorSw { margin-bottom: 8px; }
+.stage.texting path[data-sid] { cursor: pointer; }
+.stage.texting [data-box] { cursor: move; }
+.stage.drawing-box { cursor: crosshair; }
+.stage.drawing-box path { cursor: crosshair !important; }
+.swatches button.named { color: #fff; font: inherit; font-size: 12px; font-weight: 700; }

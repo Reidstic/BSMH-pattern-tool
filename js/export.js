@@ -5,12 +5,14 @@ import { SRGB_ICC_B64 } from './srgb.js';
 
 // shapes: [{ d, hex, cmyk }], bg: { hex, cmyk }
 // photos: [{ x, y, w, h, dataURL, jpeg, pw, ph, clip: [d...], canvas }] (see photos.js)
-export function toSVG({ W, H, bg, shapes, photos = [], title = 'BSMH pattern' }) {
+// extras: [{ d, fill: {hex,cmyk} } | { d, stroke: {hex,cmyk}, width }] — text box and text outlines
+export function toSVG({ W, H, bg, shapes, extras = [], photos = [], title = 'BSMH pattern' }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
     `<title>${title}</title>` +
     (photos.length ? '<defs>' + photos.map((p, i) => `<clipPath id="photo${i}">${p.clip.map(d => `<path d="${d}"/>`).join('')}</clipPath>`).join('') + '</defs>' : '') +
     `<rect width="${W}" height="${H}" fill="${bg.hex}"/>` +
     shapes.map(s => `<path d="${s.d}" fill="${s.hex}"/>`).join('') +
+    extras.map(e => (e.stroke ? `<path d="${e.d}" fill="none" stroke="${e.stroke.hex}" stroke-width="${e.width}"/>` : `<path d="${e.d}" fill="${e.fill.hex}"/>`)).join('') +
     photos.map((p, i) => `<image clip-path="url(#photo${i})" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" preserveAspectRatio="none" href="${p.dataURL}" xlink:href="${p.dataURL}"/>`).join('') +
     '</svg>';
 }
@@ -47,7 +49,7 @@ export function toPNG(svg, W, H, scale = 1, photos = []) {
 // ---- PDF ----
 // Our path data only uses M, L, A (corner fillets, never > 180°) and Z.
 function pathToPdf(d, f) {
-  const tok = d.match(/[MLAZ]|-?\d*\.?\d+(?:e-?\d+)?/gi);
+  const tok = d.match(/[MLAZQC]|-?\d*\.?\d+(?:e-?\d+)?/gi);
   let i = 0, cx = 0, cy = 0, sx = 0, sy = 0, out = '';
   const num = () => +tok[i++];
   while (i < tok.length) {
@@ -55,6 +57,13 @@ function pathToPdf(d, f) {
     if (c === 'M') { cx = sx = num(); cy = sy = num(); out += `${f(cx)} ${f(cy)} m\n`; }
     else if (c === 'L') { cx = num(); cy = num(); out += `${f(cx)} ${f(cy)} l\n`; }
     else if (c === 'Z' || c === 'z') { out += 'h\n'; cx = sx; cy = sy; }
+    else if (c === 'Q') {
+      // quadratic (TrueType outlines) as a cubic
+      const qx = num(), qy = num(), x = num(), y = num();
+      out += `${f(cx + 2 / 3 * (qx - cx))} ${f(cy + 2 / 3 * (qy - cy))} ${f(x + 2 / 3 * (qx - x))} ${f(y + 2 / 3 * (qy - y))} ${f(x)} ${f(y)} c\n`;
+      cx = x; cy = y;
+    }
+    else if (c === 'C') { const a = num(), b = num(), c2 = num(), e = num(); cx = num(); cy = num(); out += `${f(a)} ${f(b)} ${f(c2)} ${f(e)} ${f(cx)} ${f(cy)} c\n`; }
     else if (c === 'A') {
       const r = num(); num(); num(); num(); const sweep = num(); const x = num(), y = num();
       const dx = x - cx, dy = y - cy, dl = Math.hypot(dx, dy);
@@ -76,7 +85,7 @@ function pathToPdf(d, f) {
   return out;
 }
 
-export function toPDF({ W, H, bg, shapes, photos = [], ppi = 300, title = 'BSMH pattern' }) {
+export function toPDF({ W, H, bg, shapes, extras = [], photos = [], ppi = 300, title = 'BSMH pattern' }) {
   const s = 72 / ppi, Wpt = W * s, Hpt = H * s;
   const f = v => (Math.round(v * 1000) / 1000).toString();
   const k = c => c.map(v => f(v / 100)).join(' ') + ' k\n';
@@ -89,6 +98,11 @@ export function toPDF({ W, H, bg, shapes, photos = [], ppi = 300, title = 'BSMH 
     content += k(key.split(',').map(Number));
     for (const sh of list) content += pathToPdf(sh.d, f);
     content += 'f\n';
+  }
+  // text box and text (outlines), in order
+  for (const e of extras) {
+    if (e.stroke) content += e.stroke.cmyk.map(v => f(v / 100)).join(' ') + ` K\n${f(e.width)} w\n` + pathToPdf(e.d, f) + 'S\n';
+    else content += k(e.fill.cmyk) + pathToPdf(e.d, f) + 'f\n';
   }
   // photos: clip to their shapes, then draw (image space is flipped: our
   // coordinates run downwards)

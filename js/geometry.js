@@ -474,6 +474,18 @@ export function placeShapes(st, region) {
 }
 
 // The full pipeline. Returns finished segments plus diagnostics.
+// The text box (zone rectangle {x, y, w, h}) limited to the clipping mask.
+export function boxRect(box, mask) {
+  if (!box) return null;
+  const r = [Math.max(mask[0], box.x), Math.max(mask[1], box.y), Math.min(mask[2], box.x + box.w), Math.min(mask[3], box.y + box.h)];
+  return r[2] - r[0] > 1e-6 && r[3] - r[1] > 1e-6 ? r : null;
+}
+// A convex polygon minus a rectangle, as up to four convex pieces.
+function minusRect(poly, [x0, y0, x1, y1]) {
+  const B = 1e9;
+  return [clipRect(poly, -B, -B, x0, B), clipRect(poly, x1, -B, B, B), clipRect(poly, x0, -B, x1, y0), clipRect(poly, x0, y1, x1, B)];
+}
+
 export function buildPattern(st) {
   const g = Math.max(0, st.gap), h = g / 2;
   const mask = [h, h, st.W - h, st.H - h];
@@ -481,11 +493,20 @@ export function buildPattern(st) {
   const segments = [];
   let removed = 0;
   const minArea = Math.max(0.5, g * g * 0.25);
+  // The text box is added before the divide step, like a rectangle drawn on
+  // the artwork: shapes under it are cut away, and it gets the same offset
+  // and rounded corners as every shape.
+  const br = boxRect(st.box, mask);
   for (const s of shapes) {
     const pieces = [];
     for (const part of s.parts) {
       const c = cleanPoly(clipRect(part, ...mask));
-      if (c.length >= 3 && signedArea(c) > 1e-6) pieces.push(c);
+      if (!(c.length >= 3 && signedArea(c) > 1e-6)) continue;
+      if (!br) { pieces.push(c); continue; }
+      for (const q of minusRect(c, br)) {
+        const cq = cleanPoly(q);
+        if (cq.length >= 3 && signedArea(cq) > 1e-6) pieces.push(cq);
+      }
     }
     if (!pieces.length) continue;
     const loops = mergePieces(pieces);
@@ -514,7 +535,12 @@ export function buildPattern(st) {
   const floor = Math.min(st.W, st.H) * 0.045;
   for (const s of segments) { s.tiny = !s.whole && s.thick < median * 0.3 && s.thick < floor; if (s.tiny) tiny++; }
   const maxGap = gapLimit(st);
-  return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap };
+  let box = null;
+  if (br) {
+    const poly = [[br[0] + h, br[1] + h], [br[2] - h, br[1] + h], [br[2] - h, br[3] - h], [br[0] + h, br[3] - h]];
+    if (poly[1][0] - poly[0][0] > 1e-6 && poly[2][1] - poly[1][1] > 1e-6) box = { rect: br, poly, d: roundedPath(poly, h) };
+  }
+  return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap, box };
 }
 
 // Gap limits, in zone px. They scale with the zone's short edge: a 1080px

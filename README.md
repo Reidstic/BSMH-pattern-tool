@@ -15,7 +15,7 @@ The result has equal gaps between shapes, an outer margin equal to the gap, and 
 
 `0.x` versions are work in progress. `1.0.0` is the build delivered to the client. See [CHANGELOG.md](CHANGELOG.md).
 
-The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Pattern, Color, Photo and Export work. Text and Motion are still to come.
+The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Pattern, Color, Photo, Text and Export work. Motion is still to come.
 
 ## Using it
 
@@ -54,6 +54,27 @@ There are four styles, as in the guidelines (§3.7):
 - No photo treatments (black and white, duotone, tints): photos are used as they are.
 - Photos are saved in this browser (IndexedDB), not in the page link. Switching to another pattern leaves them in the list, unplaced.
 - Export: PNG and SVG embed the photos cropped to their shapes; the print PDF embeds them in RGB with an sRGB profile, at up to 300 ppi, for the printer to convert to CMYK.
+
+## Text
+
+Text follows the guidelines' type hierarchy (§3.3) and text accessibility page (§3.4). Sizes are in points in both modes (1 pt = 1 px in Digital). All text is drawn as outlines from the BSMH Sans font data, so exports look identical everywhere and no fonts are needed to open them.
+
+**Headline in a shape**
+- Click a shape and type. BSMH Sans Headline ExtraBold only, left or center aligned, with the block centred in the shape.
+- The size you set is a maximum: the headline wraps and scales down to fit with padding, never below 14 pt (Print) or 24 px (Digital). Shapes too small for that can't be chosen.
+- Accessibility: white shapes take BS Blue or MH Blue; 100-tint shapes take white. Shapes in 200 or 300 tints can't hold text; the panel offers to switch the shape to an allowed 100 tint (as a hand pick, so Randomize leaves it).
+- Shapes holding a photo can't hold text.
+
+**Text box (one per design)**
+- Draw it on the canvas; edges snap to pattern lines, vertices and the margin (Alt places freely). Move it or resize it by its handles.
+- It's added before the divide step, so it cuts the pattern and gets the same gap and rounded corners as every shape.
+- Fill: white (default) or a 100 tint allowed by the color style. White boxes can have a Gray 200 outline.
+- Label, headline, lead and body, each optional. One text size sets the headline; the others keep fixed ratios (label 0.22, lead 0.4, body 0.2) and fixed spacing, and padding scales with the text. Text shrinks to fit the box.
+- Alignment: top left, middle left, or centred.
+- Colors on white: label Black/Green/Cyan, headline BS/MH Blue, lead Black/Cyan, body Black/Gray 100. On a 100-tint fill everything is white.
+- Leading and tracking are fixed at the middle of the guideline ranges: label 100%/+40, headline 90%/−5, lead 105%/−5, body 140%/+5.
+
+Text and the box are saved in the page link.
 
 ## Export
 
@@ -125,6 +146,8 @@ js/color.js         brand palette (hex + CMYK), color rules, randomizer
 js/export.js        SVG / PNG / CMYK PDF export
 js/photos.js        photo storage, placement, checks and export crops
 js/srgb.js          sRGB ICC profile (public domain) for photos in the PDF
+js/text.js          type styles, measuring, wrapping, fitting and outlines
+js/fontdata.js      generated BSMH Sans outlines, advances and kerning (tools/build_fonts.py)
 js/version.js       current version
 fonts/              BSMH Sans webfonts (client-licensed)
 reference/          original pattern SVGs from the brand team

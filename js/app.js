@@ -4,6 +4,7 @@ import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, 
 import * as COL from './color.js';
 import { toSVG, toPNG, toPDF, download } from './export.js';
 import * as PH from './photos.js';
+import * as TX from './text.js';
 
 // Pattern size 100% = the size the tool starts each pattern at in an
 // HD (1920 x 1080) zone: centred, with lines on the top and bottom edges.
@@ -55,7 +56,7 @@ const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 's
 // family, acc = accent for monochrome, colors = auto colours by shape id,
 // manual = colours picked by hand (kept when randomizing).
 const DEFAULTS = { unit: 'px', n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1,
-  cs: 'gray', fam: 'B', acc: 'Y', seed: 1, colors: {}, manual: {}, photos: [] };
+  cs: 'gray', fam: 'B', acc: 'Y', seed: 1, colors: {}, manual: {}, photos: [], texts: [], box: null };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
 // Photos are kept in this browser (too big for the link). A photo placed on a
@@ -73,7 +74,7 @@ const scaleOf = st => BASE[st.n] * (st.size / 100) * Math.min(st.W, st.H) / 1080
 const rawEngine = st => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy, stretchX: st.sx, stretchY: st.sy });
 const limitsOf = (st = S) => gapLimits(rawEngine(st));
 const gapOf = (st = S) => { const L = limitsOf(st); return clamp(st.gap, L.min, L.max); };
-const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st) });
+const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st), box: st.box ? { x: st.box.x, y: st.box.y, w: st.box.w, h: st.box.h } : null });
 const isStretched = (st = S) => Math.abs(st.sx - 1) > 1e-6 || Math.abs(st.sy - 1) > 1e-6;
 
 let viewFit = { v: 1, x0: 0, y0: 0 };
@@ -90,6 +91,7 @@ function selectTab(i) {
   activeTab = i;
   if (i !== 0) exitPick();
   if (i !== 2) { photoMode = null; }
+  if (i !== 3) { textMode = null; }
   requestAnimationFrame(render);
   TABS.forEach(x => {
     const on = x === t;
@@ -169,12 +171,21 @@ function setUnit(unit) {
   const r = v => Math.round(v * 1000) / 1000;
   const patch = { unit, W: r(S.W * f), H: r(S.H * f), gap: Math.max(1, Math.round(S.gap * f)) };
   if (unit === 'px') { patch.W = Math.round(patch.W); patch.H = Math.round(patch.H); }
+  // the text box and text sizes scale with the zone, so the layout looks the same
+  const fx = unit === 'px' ? patch.W / S.W : f, fy = unit === 'px' ? patch.H / S.H : f;
+  if (S.box) patch.box = { ...S.box, x: S.box.x * fx, y: S.box.y * fy, w: S.box.w * fx, h: S.box.h * fy, size: Math.max(1, Math.round(S.box.size * f)) };
+  if (S.texts.length) patch.texts = S.texts.map(t => ({ ...t, size: Math.max(1, Math.round(t.size * f)) }));
   // switching back and forth without touching anything returns the same gap
   // and zone (whole points/pixels would otherwise drift, e.g. 10 px → 2 pt → 8 px)
-  if (unitMemo && unitMemo.to === S.unit && unitMemo.after === JSON.stringify([S.W, S.H, S.gap])) Object.assign(patch, unitMemo.before);
-  unitMemo = { to: unit, before: { W: S.W, H: S.H, gap: S.gap } };
+  if (unitMemo && unitMemo.to === S.unit && unitMemo.after === JSON.stringify([S.W, S.H, S.gap])) {
+    const { box, texts, ...rest } = unitMemo.before;
+    Object.assign(patch, rest);
+    if (unitMemo.afterText === JSON.stringify([S.box, S.texts])) Object.assign(patch, { box, texts });
+  }
+  unitMemo = { to: unit, before: { W: S.W, H: S.H, gap: S.gap, box: S.box, texts: S.texts } };
   setState(patch);
   unitMemo.after = JSON.stringify([S.W, S.H, S.gap]);
+  unitMemo.afterText = JSON.stringify([S.box, S.texts]);
   flash(unit === 'in' ? `Print: ${fmtIn(S.W)} × ${fmtIn(S.H)} in, gaps in points. Exports a CMYK PDF.` : `Digital: ${S.W} × ${S.H} px. Exports PNG or SVG.`);
 }
 document.querySelectorAll('#unitList button').forEach(b => { b.onclick = () => setUnit(b.dataset.unit); });
@@ -312,6 +323,9 @@ function render() {
     ? `<path data-sid="${s.shapeId}" data-photo="${owner.get(s.shapeId)}" d="${s.d}" fill="none" pointer-events="all"/>`
     : `<path data-sid="${s.shapeId}" d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
   html += photoLayer(placed);
+  const lay = textLayout(res, colorOf, owner);
+  last.text = lay;
+  html += itemsSVG(textItems(lay, res), ' pointer-events="none"');
   // warnings and selection drawn on top (editor only, never exported)
   const tiny = activeTab === 0 ? res.segments.filter(s => s.tiny) : [];
   if (tiny.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + tiny.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
@@ -330,16 +344,20 @@ function render() {
       sel.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
   }
   if (activeTab === 2) html += photoOverlay(placed, px);
+  if (activeTab === 3) html += textOverlay(lay, res, px);
   html += `<g id="hoverLayer" fill="rgba(0,51,160,.12)" stroke="#93A9D7" stroke-width="${2 * px}" pointer-events="none"></g>`;
   view.innerHTML = html;
   hoverId = null; drawHover(lastHover);
   stage.classList.toggle('picking', !!pick);
   stage.classList.toggle('coloring', activeTab === 1 && S.cs !== 'gray');
   stage.classList.toggle('photoing', activeTab === 2);
+  stage.classList.toggle('texting', activeTab === 3);
+  stage.classList.toggle('drawing-box', activeTab === 3 && textMode === 'draw');
   stage.classList.toggle('photo-focus', activeTab === 2 && photoMode === 'focus');
   status(res);
   syncColorPanel();
   syncPhotoPanel();
+  syncTextPanel();
   if (activeTab === 4) syncExport();
   gapHint();
   banner();
@@ -358,6 +376,7 @@ function status(res) {
   const chip = (k, label) => `<span class="edge${e[k] ? ' on' : ''}" title="${label} edge ${e[k] ? 'lines up with the pattern' : 'cuts through shapes'}">${k}</span>`;
   if (activeTab === 1) { colorStatus(res); return; }
   if (activeTab === 2) { photoStatus(); return; }
+  if (activeTab === 3) { textStatus(); return; }
   $('status').innerHTML =
     `<span><b>${res.segments.length}</b> shapes</span>` +
     (res.tiny ? `<span class="warn" title="Outlined in orange on the preview. Try moving or resizing the pattern so the edges land on lines.">⚠ ${res.tiny} tiny shape${res.tiny > 1 ? 's' : ''} at the edges</span>` : '') +
@@ -381,6 +400,12 @@ function gapHint() {
 
 function banner() {
   const b = $('banner');
+  if (activeTab === 3 && textMode === 'draw') {
+    b.className = 'banner info'; b.hidden = false;
+    b.innerHTML = `<span><b>Text box:</b> drag on the canvas to draw it. Edges snap to pattern lines; hold Alt to place freely.</span><button id="pkX">Cancel</button>`;
+    $('pkX').onclick = () => { textMode = null; render(); };
+    return;
+  }
   if (activeTab === 2 && photoMode === 'focus') {
     b.className = 'banner info'; b.hidden = false;
     b.innerHTML = `<span><b>Focus point:</b> click an important part of the photo, like a face. The photo re-frames to keep every focus point clear of gaps and edges.</span><button id="pkX">Cancel</button>`;
@@ -429,6 +454,7 @@ function setState(patch, { hash = true, record = true } = {}) {
   if ('n' in patch && patch.n !== S.n && !('colors' in patch)) patch = { ...patch, colors: {}, manual: {} };
   // shape ids belong to a pattern: switching pattern unplaces the photos
   if ('n' in patch && patch.n !== S.n && !('photos' in patch)) patch = { ...patch, photos: S.photos.map(p => ({ ...p, n: patch.n, shapes: [] })) };
+  if ('n' in patch && patch.n !== S.n && !('texts' in patch) && S.texts.length) { patch = { ...patch, texts: [] }; setTimeout(() => flash('Headlines in shapes were removed with the pattern change. Undo brings them back.'), 0); }
   Object.assign(S, patch);
   if ('photos' in patch && record) PH.saveMeta(S.photos);
   syncControls();
@@ -441,7 +467,7 @@ function setState(patch, { hash = true, record = true } = {}) {
 // ---------------- undo / redo ----------------
 // Every change is recorded. Quick runs of changes (a slider drag, scrolling,
 // one button that moves and resizes) are grouped into a single step.
-const HIST_KEYS = ['photos', 'unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
+const HIST_KEYS = ['texts', 'box', 'photos', 'unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
 const snap = () => JSON.parse(JSON.stringify(Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]))));
 const sameSnap = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hist = { list: [], i: -1 };
@@ -675,10 +701,11 @@ function drawHover(id) {
   const layer = document.getElementById('hoverLayer');
   if (!layer || id === hoverId) return;
   hoverId = id;
-  const picking = pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2;
+  const picking = pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2 || activeTab === 3;
   const own = last.photos ? photoOwners(last.photos) : new Map();
   let ids = id ? [id] : [];
-  if (activeTab === 1 && own.has(id)) ids = [];                       // photo shapes have no colour to pick
+  if ((activeTab === 1 || activeTab === 3) && own.has(id)) ids = [];  // photo shapes take no colour or text
+  if (activeTab === 3 && id && textSel && textSel.kind === 'shape' && textSel.id === id) ids = [];
   if (activeTab === 2 && own.has(id) && photoMode !== 'shapes') {    // hovering a photo outlines all of it
     const pid = own.get(id);
     ids = pid === activePhoto ? [] : [...own].filter(([, v]) => v === pid).map(([k]) => k);
@@ -1185,6 +1212,334 @@ stage.addEventListener('drop', e => {
 // load stored images, then draw them
 PH.loadFiles(S.photos).then(() => { photoListKey = ''; render(); });
 
+// ---------------- text ----------------
+// S.texts: headlines in shapes [{ shape, text, align, size, color }]
+// S.box:   the one text box { x, y, w, h, fill, outline, align, size, label, headline, lead, body, colors }
+let textSel = null;          // { kind: 'shape', id } | { kind: 'box' } | null
+let textMode = null;         // 'draw' while drawing the text box
+const minShapeText = () => (S.unit === 'in' ? 14 : 24);       // smallest headline allowed in a shape
+const defaultTextSize = () => Math.max(12, Math.round(Math.min(S.W, S.H) * 0.07));
+const maxTextSize = () => Math.max(24, Math.round(Math.min(S.W, S.H) * 0.3));
+const OUTLINE = { hex: '#C1C3C2', cmyk: [24, 18, 20, 0] };      // Gray 200
+const outlineWidth = () => (S.unit === 'in' ? 1 : Math.max(1, Math.round(Math.min(S.W, S.H) / 540)));
+
+// The biggest visible piece of a shape (a text box can cut a shape in two).
+function shapeSeg(res, id) {
+  let best = null, ba = -1;
+  for (const sg of res.segments) if (sg.shapeId === id) { const a = Math.abs(signedArea(sg.poly)); if (a > ba) { ba = a; best = sg; } }
+  return best;
+}
+const isWhiteOrStrong = key => key === 'W' || COL.tintOf(key) === 1;
+// 100 tints a shape may be switched to so it can hold text, in this colour style
+function strongColors() {
+  if (S.cs === 'gray') return ['W'];
+  return COL.allowedColors(S.cs, S.fam, S.acc).filter(k => COL.tintOf(k) === 1);
+}
+function boxFills() { return ['W', ...(S.cs === 'gray' ? [] : strongColors())]; }
+
+// cached fitting (it runs on every render while the pattern moves)
+const fitCache = new Map();
+function cached(key, fn) {
+  if (fitCache.has(key)) return fitCache.get(key);
+  const v = fn();
+  if (fitCache.size > 400) fitCache.clear();
+  fitCache.set(key, v);
+  return v;
+}
+const polyKey = p => p.map(([x, y]) => x.toFixed(2) + ',' + y.toFixed(2)).join(';');
+function canHoldText(seg) {
+  if (!TX.isReady()) return true;
+  const [ox, oy] = seg.poly[0], rel = seg.poly.map(([x, y]) => [x - ox, y - oy]);
+  return !!cached('ok|' + minShapeText() + '|' + polyKey(rel), () => TX.fitShape('Headline', minShapeText(), rel, 'center', minShapeText()));
+}
+
+// Layout of everything textual for this render.
+function textLayout(res, colorOf, owner) {
+  const out = { shapes: [], box: null };
+  if (!TX.isReady()) return out;
+  for (const t of S.texts) {
+    if (!t.text.trim()) continue;
+    const seg = shapeSeg(res, t.shape);
+    if (!seg) { out.shapes.push({ t, missing: true }); continue; }
+    const bg = colorOf(t.shape);
+    const okBg = !owner.has(t.shape) && isWhiteOrStrong(bg);
+    const allowed = TX.textColorsFor('headline', bg === 'W');
+    const color = allowed.includes(t.color) ? t.color : allowed[0];
+    // fit in the shape's own coordinates, so moving the pattern reuses the result
+    const [ox, oy] = seg.poly[0], rel = seg.poly.map(([x, y]) => [x - ox, y - oy]);
+    const f0 = cached(['s', t.text, t.size, t.align, minShapeText(), polyKey(rel)].join('|'), () => TX.fitShape(t.text, t.size, rel, t.align, minShapeText()));
+    const fit = f0 && { ...f0, x: f0.x + ox, y: f0.y + oy };
+    out.shapes.push({ t, seg, bg, okBg, color, fit });
+  }
+  if (S.box && res.box) {
+    const b = S.box, fill = boxFills().includes(b.fill) ? b.fill : 'W';
+    const blocks = TX.ORDER.filter(k => (b[k] || '').trim()).map(k => {
+      const allowed = TX.textColorsFor(k, fill === 'W');
+      return { style: k, text: b[k], color: allowed.includes(b.colors[k]) ? b.colors[k] : allowed[0] };
+    });
+    const [x0, y0] = res.box.poly[0], [x1, y1] = res.box.poly[2];
+    const fit = blocks.length ? cached(['b', JSON.stringify(blocks), b.size, b.align, x0, y0, x1, y1].join('|'), () => TX.fitBox(blocks, b.size, [x0, y0, x1, y1], b.align, 4)) : null;
+    out.box = { fill, fit, blocks };
+  }
+  return out;
+}
+
+// Drawing items [{ d, fill?, stroke?, width? }] for the box and all text.
+function textItems(lay, res) {
+  const items = [];
+  if (lay.box) {
+    items.push({ d: res.box.d, fill: { hex: COL.colorHex(lay.box.fill), cmyk: COL.colorCmyk(lay.box.fill) } });
+    if (S.box.outline && lay.box.fill === 'W') items.push({ d: res.box.d, stroke: OUTLINE, width: outlineWidth() });
+    if (lay.box.fit) for (const p of TX.stackPaths(lay.box.fit.stack, lay.box.fit.x, lay.box.fit.y)) items.push({ d: p.d, fill: TX.TEXT_COLORS[p.color] });
+  }
+  for (const s of lay.shapes) {
+    if (!s.fit || !s.okBg) continue;
+    const st = { ...s.fit.st, lines: s.fit.st.lines.map(l => ({ ...l, color: s.color })) };
+    for (const p of TX.stackPaths(st, s.fit.x, s.fit.y)) items.push({ d: p.d, fill: TX.TEXT_COLORS[p.color] });
+  }
+  return items;
+}
+const itemsSVG = (items, attrs = '') => items.map(it => it.stroke
+  ? `<path d="${it.d}" fill="none" stroke="${it.stroke.hex}" stroke-width="${it.width}"${attrs}/>`
+  : `<path d="${it.d}" fill="${it.fill.hex}"${attrs}/>`).join('');
+
+function textOverlay(lay, res, px) {
+  let h = '';
+  // the box takes clicks on the Text tab (move it), and shows handles when selected
+  if (res.box) h += `<path data-box="1" d="${res.box.d}" fill="transparent" pointer-events="all"/>`;
+  const bad = lay.shapes.filter(s => s.seg && (!s.okBg || !s.fit));
+  if (bad.length) h += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">${bad.map(s => `<path d="${s.seg.d}"/>`).join('')}</g>`;
+  if (textSel && textSel.kind === 'shape') {
+    const seg = shapeSeg(res, textSel.id);
+    if (seg) h += `<path d="${seg.d}" fill="none" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none"/>`;
+  }
+  if (textSel && textSel.kind === 'box' && res.box) {
+    const [x0, y0, x1, y1] = res.box.rect;
+    h += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="none" stroke="#0033A0" stroke-width="${2 * px}" stroke-dasharray="${6 * px} ${4 * px}" pointer-events="none"/>`;
+    const hs = 9 * px, pts = { nw: [x0, y0], n: [(x0 + x1) / 2, y0], ne: [x1, y0], e: [x1, (y0 + y1) / 2], se: [x1, y1], s: [(x0 + x1) / 2, y1], sw: [x0, y1], w: [x0, (y0 + y1) / 2] };
+    const cur = { nw: 'nwse', se: 'nwse', ne: 'nesw', sw: 'nesw', n: 'ns', s: 'ns', e: 'ew', w: 'ew' };
+    for (const [k, [x, y]] of Object.entries(pts)) h += `<rect data-handle="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" fill="#fff" stroke="#0033A0" stroke-width="${1.5 * px}" style="cursor:${cur[k]}-resize"/>`;
+  }
+  return h;
+}
+
+// ---- snapping for the text box ----
+let boxSnap = null;
+function snapTargets() {
+  const st = engineState({ ...S, box: null });
+  const m = maskOf(S);
+  const L = axisLines(st, m);
+  return { xs: [...new Set([...L.xs, ...L.vx, m[0], m[2]])], ys: [...new Set([...L.ys, ...L.vy, m[1], m[3]])], m };
+}
+function snapVal(v, arr, thr) {
+  let best = v, bd = thr;
+  for (const a of arr) { const d = Math.abs(a - v); if (d < bd) { bd = d; best = a; } }
+  return best;
+}
+const boxThr = () => 8 / viewFit.v;
+function newBox(r) {
+  return { x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1], fill: 'W', outline: false, align: 'tl', size: Math.max(12, Math.round(Math.min(S.W, S.H) * 0.06)),
+    label: '', headline: 'Headline', lead: '', body: '', colors: { label: 'K', headline: 'B1', lead: 'K', body: 'K' } };
+}
+function rectFromDrag(d, p, free) {
+  const T = boxSnap, thr = free ? 0 : boxThr();
+  const m = T.m, cl = (v, a, b) => Math.min(b, Math.max(a, v));
+  let [x0, y0, x1, y1] = d.rect;
+  const sx = v => cl(snapVal(v, T.xs, thr), m[0], m[2]), sy = v => cl(snapVal(v, T.ys, thr), m[1], m[3]);
+  if (d.mode === 'draw') {
+    const a = d.start, b = [sx(p[0]), sy(p[1])];
+    return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+  }
+  const dx = p[0] - d.p0[0], dy = p[1] - d.p0[1];
+  if (d.mode === 'move') {
+    const w = x1 - x0, hh = y1 - y0;
+    let nx = cl(x0 + dx, m[0], m[2] - w), ny = cl(y0 + dy, m[1], m[3] - hh);
+    if (!free) {
+      const a = snapVal(nx, T.xs, thr) - nx, b = snapVal(nx + w, T.xs, thr) - (nx + w);
+      nx += Math.abs(a) <= Math.abs(b) ? (a || b) : (b || a);
+      const c = snapVal(ny, T.ys, thr) - ny, e = snapVal(ny + hh, T.ys, thr) - (ny + hh);
+      ny += Math.abs(c) <= Math.abs(e) ? (c || e) : (e || c);
+      nx = cl(nx, m[0], m[2] - w); ny = cl(ny, m[1], m[3] - hh);
+    }
+    return [nx, ny, nx + w, ny + hh];
+  }
+  const hd = d.mode;   // resize by handle
+  if (hd.includes('w')) x0 = sx(x0 + dx);
+  if (hd.includes('e')) x1 = sx(x1 + dx);
+  if (hd.includes('n')) y0 = sy(y0 + dy);
+  if (hd.includes('s')) y1 = sy(y1 + dy);
+  return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
+}
+const minBoxSide = () => Math.max(gapOf() * 4, Math.min(S.W, S.H) * 0.06);
+
+function textPointerDown(e) {
+  const p = zonePoint(e);
+  const handle = e.target.getAttribute && e.target.getAttribute('data-handle');
+  const onBox = e.target.getAttribute && e.target.getAttribute('data-box');
+  const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
+  if (textMode === 'draw') {
+    boxSnap = snapTargets();
+    const start = [snapVal(p[0], boxSnap.xs, e.altKey ? 0 : boxThr()), snapVal(p[1], boxSnap.ys, e.altKey ? 0 : boxThr())];
+    drag = { text: true, mode: 'draw', start, rect: [start[0], start[1], start[0], start[1]], prev: S.box, moved: false };
+    stage.setPointerCapture(e.pointerId);
+    return;
+  }
+  if ((handle || onBox) && S.box) {
+    textSel = { kind: 'box' };
+    boxSnap = snapTargets();
+    const r = [S.box.x, S.box.y, S.box.x + S.box.w, S.box.y + S.box.h];
+    drag = { text: true, mode: handle || 'move', p0: p, rect: r, moved: false };
+    stage.setPointerCapture(e.pointerId); stage.classList.add('dragging');
+    render();
+    return;
+  }
+  if (sid) {
+    if (e.target.getAttribute('data-photo')) { flash('This shape holds a photo, so it can’t hold text.'); return; }
+    const seg = shapeSeg(last.res, sid);
+    if (seg && !S.texts.some(t => t.shape === sid) && !canHoldText(seg)) { flash('This shape is too small for a headline. Try a bigger one.'); return; }
+    textSel = { kind: 'shape', id: sid };
+    render();
+    setTimeout(() => { const ta = $('txtShapeText'); if (ta && !$('txtShapeGroup').hidden && !$('txtShapeEdit').hidden) ta.focus(); }, 0);
+    return;
+  }
+  textSel = null; render();
+}
+function textPointerMove(e) {
+  const p = zonePoint(e);
+  if (!drag.moved && drag.mode !== 'draw' && Math.hypot(p[0] - drag.p0[0], p[1] - drag.p0[1]) * viewFit.v < 3) return;
+  drag.moved = true;
+  const r = rectFromDrag(drag, p, e.altKey);
+  if (drag.mode === 'draw') {
+    const base = S.box || newBox(r);
+    setState({ box: { ...base, x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1] } }, { hash: false, record: false });
+  } else setState({ box: { ...S.box, x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1] } }, { hash: false, record: false });
+}
+function textPointerUp(d) {
+  if (d.mode === 'draw') {
+    textMode = null;
+    if (!S.box || S.box.w < minBoxSide() || S.box.h < minBoxSide()) {
+      setState({ box: d.prev }, { record: false });
+      flash('Drag to draw a bigger text box.');
+    } else { textSel = { kind: 'box' }; commit(); writeHash(); flash('Text box added. Type your text in the panel.'); }
+  } else if (d.moved) {
+    if (S.box.w < minBoxSide() || S.box.h < minBoxSide()) {
+      const w = Math.max(S.box.w, minBoxSide()), h = Math.max(S.box.h, minBoxSide());
+      setState({ box: { ...S.box, w, h } }, { record: false });
+    }
+    commit(); writeHash();
+  }
+  render();
+}
+
+// ---- panel ----
+const setText = (shape, patch) => {
+  const has = S.texts.some(t => t.shape === shape);
+  const texts = has ? S.texts.map(t => (t.shape === shape ? { ...t, ...patch } : t))
+    : [...S.texts, { shape, text: '', align: 'left', size: defaultTextSize(), color: 'B1', ...patch }];
+  setState({ texts: texts.filter(t => t.text.trim() || t.shape === shape) });
+};
+const setBox = patch => setState({ box: { ...S.box, ...patch } });
+const chip = (v, label, on) => `<button type="button" role="radio" data-v="${v}" aria-checked="${on}">${label}</button>`;
+const colorChip = (k, on) => `<button type="button" role="radio" data-v="${k}" aria-checked="${on}"><i style="background:${TX.TEXT_COLORS[k].hex}"></i>${TX.TEXT_COLORS[k].name}</button>`;
+const swatchBtn = (k, on) => `<button type="button" data-v="${k}" aria-pressed="${on}" title="${COL.colorName(k)}" aria-label="${COL.colorName(k)}" style="background:${COL.colorHex(k)}"></button>`;
+
+function syncTextPanel() {
+  if (activeTab !== 3) return;
+  if (textSel && textSel.kind === 'box' && !S.box) textSel = null;
+  const lay = last.text || { shapes: [], box: null };
+  $('btnDrawBox').textContent = textMode === 'draw' ? 'Drag on the canvas…' : S.box ? 'Redraw text box' : 'Draw text box';
+  $('btnDrawBox').classList.toggle('active', textMode === 'draw');
+  $('txtShapeGroup').hidden = !(textSel && textSel.kind === 'shape');
+  $('txtBoxGroup').hidden = !(textSel && textSel.kind === 'box');
+  if (textSel && textSel.kind === 'shape') {
+    const id = textSel.id, t = S.texts.find(x => x.shape === id);
+    const L = lay.shapes.find(s => s.t.shape === id);
+    const bg = ensureColors(last.res)(id);
+    const ok = isWhiteOrStrong(bg);
+    $('txtRecolor').hidden = ok;
+    $('txtShapeEdit').hidden = !ok;
+    if (!ok) $('txtRecolorSw').innerHTML = strongColors().map(k => `<button type="button" data-v="${k}" class="named" style="background:${COL.colorHex(k)}">${COL.colorName(k)}</button>`).join('');
+    const ta = $('txtShapeText');
+    if (document.activeElement !== ta) ta.value = t ? t.text : '';
+    const align = t ? t.align : 'left';
+    $('txtShapeAlign').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', b.dataset.v === align));
+    const allowed = TX.textColorsFor('headline', bg === 'W');
+    const color = t && allowed.includes(t.color) ? t.color : allowed[0];
+    $('txtShapeColorWrap').hidden = allowed.length < 2;
+    $('txtShapeColor').innerHTML = allowed.map(k => colorChip(k, k === color)).join('');
+    const size = t ? t.size : defaultTextSize();
+    for (const el of [$('txtShapeSize'), $('txtShapeSizeNum')]) { el.min = minShapeText(); el.max = maxTextSize(); if (document.activeElement !== el) el.value = size; }
+    $('txtShapeFit').textContent = !t || !t.text.trim() ? `Fills the shape at up to this size; never smaller than ${minShapeText()} pt.`
+      : !L || !L.fit ? `⚠ Doesn't fit at ${minShapeText()} pt. Shorten the text or pick a bigger shape.`
+      : L.fit.scaled ? `Scaled to ${Math.round(L.fit.S)} pt to fit the shape.` : `${Math.round(L.fit.S)} pt.`;
+    $('btnTxtRemove').disabled = !t;
+  }
+  if (textSel && textSel.kind === 'box' && S.box) {
+    const b = S.box, fills = boxFills(), fill = fills.includes(b.fill) ? b.fill : 'W';
+    $('boxFill').innerHTML = fills.map(k => swatchBtn(k, k === fill)).join('');
+    $('boxFill').className = 'swatches' + (fills.length > 4 ? '' : ' narrow');
+    $('boxOutlineWrap').hidden = fill !== 'W';
+    $('boxOutline').checked = !!b.outline;
+    $('boxAlign').querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', x.dataset.v === b.align));
+    for (const el of [$('boxSize'), $('boxSizeNum')]) { el.max = maxTextSize(); if (document.activeElement !== el) el.value = b.size; }
+    const f = lay.box && lay.box.fit;
+    const sizes = f ? TX.ORDER.filter(k => (b[k] || '').trim()).map(k => `${TX.STYLES[k].name} ${+(f.S * TX.RATIO[k]).toFixed(1)}`).join(' · ') + ' pt' : '';
+    $('boxFit').textContent = !f ? 'Type some text below.' : f.scaled === 'overflow' ? `⚠ The text doesn't fit. Make the box bigger or shorten the text. (${sizes})`
+      : f.scaled ? `Scaled down to fit: ${sizes}` : sizes;
+    // fields: rebuild only when the fill (and so the colour choices) changes
+    const key = fill;
+    if ($('boxFields').dataset.key !== key) {
+      $('boxFields').dataset.key = key;
+      $('boxFields').innerHTML = TX.ORDER.map(k => {
+        const allowed = TX.textColorsFor(k, fill === 'W');
+        const input = k === 'label' ? `<input type="text" id="bf_${k}" placeholder="Optional">` : `<textarea id="bf_${k}" rows="${k === 'body' ? 4 : 2}" placeholder="Optional"></textarea>`;
+        return `<div class="tfield"><span>${TX.STYLES[k].name}<small>${{ label: 'Bold, all caps', headline: 'Headline ExtraBold', lead: 'Narrow SemiBold', body: 'Regular' }[k]}</small></span>${input}` +
+          (allowed.length > 1 ? `<div class="chips colors" data-style="${k}" role="radiogroup" aria-label="${TX.STYLES[k].name} color"></div>` : '') + '</div>';
+      }).join('');
+      for (const k of TX.ORDER) $('bf_' + k).oninput = e => setBox({ [k]: e.target.value });
+      $('boxFields').querySelectorAll('.chips').forEach(c => { c.onclick = e => { const x = e.target.closest('button'); if (x) setBox({ colors: { ...S.box.colors, [c.dataset.style]: x.dataset.v } }); }; });
+    }
+    for (const k of TX.ORDER) {
+      const el = $('bf_' + k);
+      if (document.activeElement !== el) el.value = b[k] || '';
+      const c = $('boxFields').querySelector(`.chips[data-style="${k}"]`);
+      if (c) { const allowed = TX.textColorsFor(k, fill === 'W'); const cur = allowed.includes(b.colors[k]) ? b.colors[k] : allowed[0]; c.innerHTML = allowed.map(x => colorChip(x, x === cur)).join(''); }
+    }
+  }
+}
+
+function textStatus() {
+  const lay = last.text || { shapes: [] };
+  const n = S.texts.filter(t => t.text.trim()).length;
+  const issues = lay.shapes.filter(s => s.seg && s.t.text.trim() && (!s.okBg || !s.fit)).length + (lay.box && lay.box.fit && lay.box.fit.scaled === 'overflow' ? 1 : 0);
+  const scaled = lay.shapes.filter(s => s.fit && s.fit.scaled).length + (lay.box && lay.box.fit && lay.box.fit.scaled === true ? 1 : 0);
+  $('status').innerHTML = `<span><b>${n}</b> headline${n === 1 ? '' : 's'} in shapes</span><span>${S.box ? 'Text box' : 'No text box'}</span>` +
+    (scaled ? `<span>${scaled} scaled to fit</span>` : '') +
+    (issues ? `<span class="warn" title="Outlined in orange. Select it for details.">⚠ ${issues} text issue${issues > 1 ? 's' : ''}</span>` : '');
+}
+
+$('btnDrawBox').onclick = () => { textMode = textMode === 'draw' ? null : 'draw'; textSel = null; render(); };
+$('txtShapeText').oninput = e => textSel && setText(textSel.id, { text: e.target.value });
+$('txtShapeAlign').onclick = e => { const b = e.target.closest('button'); if (b && textSel) setText(textSel.id, { align: b.dataset.v }); };
+$('txtShapeColor').onclick = e => { const b = e.target.closest('button'); if (b && textSel) setText(textSel.id, { color: b.dataset.v }); };
+$('txtShapeSize').oninput = e => textSel && setText(textSel.id, { size: +e.target.value });
+$('txtShapeSizeNum').onchange = e => textSel && setText(textSel.id, { size: clamp(Math.round(+e.target.value || defaultTextSize()), minShapeText(), maxTextSize()) });
+$('txtRecolorSw').onclick = e => {
+  const b = e.target.closest('button'); if (!b || !textSel) return;
+  setState({ manual: { ...S.manual, [textSel.id]: b.dataset.v } });
+  setTimeout(() => $('txtShapeText').focus(), 0);
+};
+$('btnTxtRemove').onclick = () => { if (!textSel) return; setState({ texts: S.texts.filter(t => t.shape !== textSel.id) }); textSel = null; render(); };
+$('btnTxtDone').onclick = () => { textSel = null; render(); };
+$('boxFill').onclick = e => { const b = e.target.closest('button'); if (b) { setBox({ fill: b.dataset.v }); } };
+$('boxOutline').onchange = e => setBox({ outline: e.target.checked });
+$('boxAlign').onclick = e => { const b = e.target.closest('button'); if (b) setBox({ align: b.dataset.v }); };
+$('boxSize').oninput = e => setBox({ size: +e.target.value });
+$('boxSizeNum').onchange = e => setBox({ size: clamp(Math.round(+e.target.value || 40), 4, maxTextSize()) });
+$('btnBoxDelete').onclick = () => { textSel = null; setState({ box: null }); flash('Text box deleted. Undo brings it back.'); };
+$('btnBoxDone').onclick = () => { textSel = null; render(); };
+TX.ready.then(() => render());
+
 // ---------------- export ----------------
 const EXP = (() => { try { return { fmt: 'png', scale: 1, ...JSON.parse(localStorage.getItem('bsmh-export') || '{}') }; } catch { return { fmt: 'png', scale: 1 }; } })();
 const saveExp = () => { try { localStorage.setItem('bsmh-export', JSON.stringify(EXP)); } catch { /* private mode */ } };
@@ -1218,8 +1573,13 @@ function syncExport() {
   }[EXP.fmt] + (S.unit === 'px' ? ' For a print PDF, switch to Print at the top of the panel.' : '') +
     (EXP.fmt === 'pdf' && last.photos && last.photos.length ? ' Photos are included in RGB with an sRGB profile; the printer converts them to CMYK.' : '');
   const nWarn = last.photos ? last.photos.filter(x => PH.checks(x.p, x.pl, S.unit).some(c => c.kind !== 'nofocus')).length : 0;
-  $('exportWarn').hidden = !nWarn;
-  $('exportWarn').textContent = nWarn ? `⚠ ${nWarn} photo${nWarn > 1 ? 's need' : ' needs'} a look — see the Photo tab.` : '';
+  const tl = last.text || { shapes: [], box: null };
+  const tWarn = tl.shapes.filter(s => s.seg && (!s.okBg || !s.fit)).length + (tl.box && tl.box.fit && tl.box.fit.scaled === 'overflow' ? 1 : 0);
+  const msgs = [];
+  if (nWarn) msgs.push(`${nWarn} photo${nWarn > 1 ? 's need' : ' needs'} a look (Photo tab)`);
+  if (tWarn) msgs.push(`${tWarn} text${tWarn > 1 ? 's don\u2019t' : ' doesn\u2019t'} fit or ${tWarn > 1 ? 'sit' : 'sits'} on a color that can\u2019t hold text (Text tab) and won\u2019t be exported`);
+  $('exportWarn').hidden = !msgs.length;
+  $('exportWarn').textContent = msgs.length ? '⚠ ' + msgs.join('; ') + '.' : '';
   $('exportName').textContent = exportName(EXP.fmt);
 }
 document.querySelectorAll('#fmtList button').forEach(b => { b.onclick = () => { EXP.fmt = b.dataset.fmt; saveExp(); syncExport(); }; });
@@ -1227,9 +1587,11 @@ document.querySelectorAll('#scaleList button').forEach(b => { b.onclick = () => 
 async function exportBlob(fmt = EXP.fmt) {
   const shapes = exportShapes(), bg = COL.backgroundOf(S.cs);
   const title = `BSMH pattern ${String(S.n).padStart(2, '0')}`;
-  if (fmt === 'svg') return new Blob([toSVG({ W: S.W, H: S.H, bg, shapes, photos: await exportPhotos(2), title })], { type: 'image/svg+xml' });
-  if (fmt === 'png') return toPNG(toSVG({ W: S.W, H: S.H, bg, shapes, title }), S.W, S.H, EXP.scale, await exportPhotos(EXP.scale));
-  return toPDF({ W: S.W, H: S.H, bg, shapes, photos: await exportPhotos(300 / PT), ppi: PT, title });
+  await TX.ready;
+  const extras = textItems(textLayout(last.res, ensureColors(last.res), photoOwners(photoPlacements(last.res))), last.res);
+  if (fmt === 'svg') return new Blob([toSVG({ W: S.W, H: S.H, bg, shapes, extras, photos: await exportPhotos(2), title })], { type: 'image/svg+xml' });
+  if (fmt === 'png') return toPNG(toSVG({ W: S.W, H: S.H, bg, shapes, extras, title }), S.W, S.H, EXP.scale, await exportPhotos(EXP.scale));
+  return toPDF({ W: S.W, H: S.H, bg, shapes, extras, photos: await exportPhotos(300 / PT), ppi: PT, title });
 }
 $('btnExport').onclick = async () => {
   const btn = $('btnExport');
@@ -1254,6 +1616,7 @@ stage.addEventListener('pointerdown', e => {
   if (activeTab !== 0) {
     // outside the Pattern tab the pattern stays put; on the Color tab a click picks shapes
     if (activeTab === 2) { photoPointerDown(e); return; }
+    if (activeTab === 3) { textPointerDown(e); return; }
     if (activeTab === 1 && S.cs !== 'gray') {
       const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
       if (sid && e.target.getAttribute('data-photo')) { flash('This shape holds a photo. Edit it on the Photo tab.'); return; }
@@ -1269,10 +1632,11 @@ stage.addEventListener('pointerdown', e => {
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) {
-    if (pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
+    if (pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2 || (activeTab === 3 && textMode !== 'draw')) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
     return;
   }
   if (drag.photo) { photoPointerMove(e); return; }
+  if (drag.text) { textPointerMove(e); return; }
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
   drag.moved = true;
   let dx = (e.clientX - drag.x) / viewFit.v, dy = (e.clientY - drag.y) / viewFit.v;
@@ -1301,6 +1665,7 @@ const endDrag = () => {
   if (!drag) return;
   const d = drag; drag = null; stage.classList.remove('dragging');
   if (d.photo) { if (d.moved) { PH.saveMeta(S.photos); commit(); } render(); return; }
+  if (d.text) { textPointerUp(d); return; }
   if (!d.moved && pick) {
     const sid = d.target && d.target.getAttribute && d.target.getAttribute('data-sid');
     if (sid) togglePick(sid);
@@ -1400,6 +1765,13 @@ const SHORTCUTS = [
     [kb('F'), 'Add a focus point (up to 3)'],
     [kb('⌫'), 'Delete the selected photo'],
   ]],
+  ['Text tab', [
+    ['Click', 'Put a headline in a shape'],
+    [kb('B'), 'Draw the text box'],
+    ['Drag box / handles', 'Move / resize the text box'],
+    [kb('Alt') + ' + drag', 'Place the box without snapping'],
+    [kb('⌫'), 'Delete the selected text box'],
+  ]],
   ['Pattern tab', [
     [kb('1') + '–' + kb('7'), 'Choose pattern 01–07'],
     [kb('R') + ' / ' + kb(SHIFT, 'R'), 'Next / previous rotation'],
@@ -1423,7 +1795,7 @@ const SHORTCUTS = [
   ]],
 ];
 const keySection = ([h, rows]) => `<section><h3>${h}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>`;
-$('keysBody').innerHTML = `<div class="col">${[0, 3, 4].map(i => keySection(SHORTCUTS[i])).join('')}</div><div class="col">${[1, 2, 5].map(i => keySection(SHORTCUTS[i])).join('')}</div>`;
+$('keysBody').innerHTML = `<div class="col">${[0, 4, 5].map(i => keySection(SHORTCUTS[i])).join('')}</div><div class="col">${[1, 2, 3, 6].map(i => keySection(SHORTCUTS[i])).join('')}</div>`;
 const keysDialog = $('keysDialog');
 const openKeys = () => { if (!keysDialog.open) keysDialog.showModal(); };
 $('btnKeys').onclick = openKeys;
@@ -1452,6 +1824,7 @@ document.addEventListener('keydown', e => {
     if (pick) exitPick();
     if (colorSel.length) { colorSel = []; render(); }
     if (activeTab === 2) { if (photoMode) photoMode = null; else { photoSel = []; activePhoto = null; } render(); }
+    if (activeTab === 3) { if (textMode) textMode = null; else textSel = null; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); render(); }
     return;
   }
   if (typing || mod || keysDialog.open) return;
@@ -1470,6 +1843,11 @@ document.addEventListener('keydown', e => {
       return;
     }
     if ((e.key === 'Backspace' || e.key === 'Delete') && colorSel.length) { e.preventDefault(); autoSelected(); return; }
+    return;
+  }
+  if (activeTab === 3) {
+    if ((e.key === 'Backspace' || e.key === 'Delete') && textSel && textSel.kind === 'box') { e.preventDefault(); $('btnBoxDelete').click(); return; }
+    if (e.key.toLowerCase() === 'b' && !e.altKey) { e.preventDefault(); $('btnDrawBox').click(); return; }
     return;
   }
   if (activeTab === 2) {
@@ -1520,6 +1898,8 @@ function writeHash() {
     q += `&cs=${S.cs}&fam=${S.fam}&acc=${S.acc}&seed=${S.seed}&col=${encMap(S.colors)}`;
     if (Object.keys(S.manual).length) q += `&man=${encMap(S.manual)}`;
   }
+  if (S.texts.length) q += `&tx=${b64e(S.texts)}`;
+  if (S.box) q += `&bx=${b64e(S.box)}`;
   history.replaceState(null, '', '#' + q);
 }
 function readHash() {
@@ -1535,6 +1915,8 @@ function readHash() {
     else if (k === 'seed' && isFinite(+v)) o.seed = +v;
     else if (k === 'col') o.colors = decMap(v);
     else if (k === 'man') o.manual = decMap(v);
+    else if (k === 'tx') { const t = b64d(v); if (Array.isArray(t)) o.texts = t; }
+    else if (k === 'bx') { const b = b64d(v); if (b && isFinite(b.x)) o.box = b; }
   }
   if (o.n && !PATTERNS[o.n - 1]) delete o.n;
   if ('gap' in o) o.gap = Math.round(o.gap);
@@ -1543,6 +1925,9 @@ function readHash() {
 }
 
 function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+// text and the box travel in the link as base64url JSON
+function b64e(o) { const b = new TextEncoder().encode(JSON.stringify(o)); let s = ''; b.forEach(c => { s += String.fromCharCode(c); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+function b64d(v) { try { const s = atob(v.replace(/-/g, '+').replace(/_/g, '/')); return JSON.parse(new TextDecoder().decode(Uint8Array.from(s, c => c.charCodeAt(0)))); } catch { return null; } }
 
 // Small scripting hook (handy for testing and for agents).
 window.PatternStudio = {
@@ -1564,6 +1949,11 @@ window.PatternStudio = {
   photos: () => (last.photos || []).map(({ p, pl }) => ({ ...p, X: pl.X, Y: pl.Y, w: pl.w, h: pl.h, B: pl.B, checks: PH.checks(p, pl, S.unit) })),
   setFocus: (id, ...pts) => { const p = photoById(id); const a = PH.frame({ ...p, focus: pts }, last.res.segments); updatePhoto(id, { focus: pts, ...(a || {}) }); },
   setPhotoZoom: (id, z) => setPhotoZoom(id, z),
+  setText: (shape, patch) => setText(shape, patch),
+  setBox: b => setState({ box: b ? { ...(S.box || newBox([b.x, b.y, b.x + b.w, b.y + b.h])), ...b } : null }),
+  textInfo: () => { const l = last.text || { shapes: [], box: null }; return { shapes: l.shapes.map(s => ({ shape: s.t.shape, ok: s.okBg, S: s.fit && s.fit.S, lines: s.fit && s.fit.st.lines.map(x => x.s) })), box: l.box && l.box.fit && { S: l.box.fit.S, scaled: l.box.fit.scaled } }; },
+  canHoldText: id => { const sg = shapeSeg(last.res, id); return !!sg && canHoldText(sg); },
+  textReady: () => TX.ready.then(() => true),
   deletePhoto, adjacency: id => [...(colorAdj(last.res).get(id) || [])],
 };
 
