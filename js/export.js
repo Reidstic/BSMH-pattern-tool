@@ -12,7 +12,7 @@ export function toSVG({ W, H, bg, shapes, extras = [], photos = [], title = 'BSM
     (photos.length ? '<defs>' + photos.map((p, i) => `<clipPath id="photo${i}">${p.clip.map(d => `<path d="${d}"/>`).join('')}</clipPath>`).join('') + '</defs>' : '') +
     `<rect width="${W}" height="${H}" fill="${bg.hex}"/>` +
     shapes.map(s => `<path d="${s.d}" fill="${s.hex}"/>`).join('') +
-    extras.map(e => (e.stroke ? `<path d="${e.d}" fill="none" stroke="${e.stroke.hex}" stroke-width="${e.width}"/>` : `<path d="${e.d}" fill="${e.fill.hex}"/>`)).join('') +
+    extras.map(e => (e.stroke ? `<path d="${e.d}" fill="none" stroke="${e.stroke.hex}" stroke-width="${e.width}"/>` : `<path d="${e.d}" fill="${e.fill.hex}"${e.evenodd ? ' fill-rule="evenodd"' : ''}/>`)).join('') +
     photos.map((p, i) => `<image clip-path="url(#photo${i})" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" preserveAspectRatio="none" href="${p.dataURL}" xlink:href="${p.dataURL}"/>`).join('') +
     '</svg>';
 }
@@ -102,7 +102,7 @@ export function toPDF({ W, H, bg, shapes, extras = [], photos = [], ppi = 300, t
   // text box and text (outlines), in order
   for (const e of extras) {
     if (e.stroke) content += e.stroke.cmyk.map(v => f(v / 100)).join(' ') + ` K\n${f(e.width)} w\n` + pathToPdf(e.d, f) + 'S\n';
-    else content += k(e.fill.cmyk) + pathToPdf(e.d, f) + 'f\n';
+    else content += k(e.fill.cmyk) + pathToPdf(e.d, f) + (e.evenodd ? 'f*\n' : 'f\n');
   }
   // photos: clip to their shapes, then draw (image space is flipped: our
   // coordinates run downwards)

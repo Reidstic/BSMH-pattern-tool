@@ -340,7 +340,8 @@ function dropTinyEdges(p, minLen) {
   return p;
 }
 
-export function roundedPath(p, r, fmt = v => +v.toFixed(3)) {
+// radiusAt(V): optional per-corner radius (e.g. concentric corners around a text frame)
+export function roundedPath(p, r, fmt = v => +v.toFixed(3), radiusAt = null) {
   p = dropTinyEdges(p, Math.max(0.05, r * 0.15));
   const n = p.length;
   const corners = [];
@@ -349,7 +350,8 @@ export function roundedPath(p, r, fmt = v => +v.toFixed(3)) {
     let ix = V[0] - A[0], iy = V[1] - A[1]; const li = Math.hypot(ix, iy); ix /= li; iy /= li;
     let ox = B[0] - V[0], oy = B[1] - V[1]; const lo = Math.hypot(ox, oy); ox /= lo; oy /= lo;
     const turn = Math.atan2(cross(ix, iy, ox, oy), ix * ox + iy * oy);
-    let t = r > 0 ? r * Math.tan(Math.abs(turn) / 2) : 0;
+    const rv = (radiusAt && radiusAt(V)) || r;
+    let t = rv > 0 ? rv * Math.tan(Math.abs(turn) / 2) : 0;
     corners.push({ V, ix, iy, ox, oy, li, lo, turn, t });
   }
   for (let i = 0; i < n; i++) {
@@ -496,17 +498,30 @@ export function buildPattern(st) {
   // The text box is added before the divide step, like a rectangle drawn on
   // the artwork: shapes under it are cut away, and it gets the same offset
   // and rounded corners as every shape.
-  const br = boxRect(st.box, mask);
+  const boxList = st.boxes || (st.box ? [st.box] : []);
+  const brs = boxList.map(b => boxRect(b, mask));
+  // Where a shape wraps around a frame corner, its inside corner is rounded
+  // concentric with the frame's corner: radius = h (frame) + g (gap).
+  const wrapCorners = [];
+  for (const r of brs) if (r) wrapCorners.push([r[0] - h, r[1] - h], [r[2] + h, r[1] - h], [r[2] + h, r[3] + h], [r[0] - h, r[3] + h]);
+  const tolC = Math.max(1e-3, g * 1e-3);
+  const radiusAt = wrapCorners.length ? V => (wrapCorners.some(c => Math.abs(c[0] - V[0]) < tolC && Math.abs(c[1] - V[1]) < tolC) ? h + g : null) : null;
   for (const s of shapes) {
     const pieces = [];
     for (const part of s.parts) {
       const c = cleanPoly(clipRect(part, ...mask));
       if (!(c.length >= 3 && signedArea(c) > 1e-6)) continue;
-      if (!br) { pieces.push(c); continue; }
-      for (const q of minusRect(c, br)) {
-        const cq = cleanPoly(q);
-        if (cq.length >= 3 && signedArea(cq) > 1e-6) pieces.push(cq);
+      let cur = [c];
+      for (const br of brs) {
+        if (!br) continue;
+        const next = [];
+        for (const q0 of cur) for (const q of minusRect(q0, br)) {
+          const cq = cleanPoly(q);
+          if (cq.length >= 3 && signedArea(cq) > 1e-6) next.push(cq);
+        }
+        cur = next;
       }
+      pieces.push(...cur);
     }
     if (!pieces.length) continue;
     const loops = mergePieces(pieces);
@@ -520,7 +535,7 @@ export function buildPattern(st) {
       }
       inners.forEach((inner, m) => {
         const id = s.id + (loops.length > 1 ? `#${k}` : '') + (inners.length > 1 ? `.${m}` : '');
-        segments.push({ id, shapeId: s.id, whole: whole && inners.length === 1, clip: loop, poly: inner, d: roundedPath(inner, h), thick: thickness(inner) });
+        segments.push({ id, shapeId: s.id, whole: whole && inners.length === 1, clip: loop, poly: inner, d: roundedPath(inner, h, undefined, radiusAt), thick: thickness(inner) });
       });
     });
   }
@@ -535,12 +550,12 @@ export function buildPattern(st) {
   const floor = Math.min(st.W, st.H) * 0.045;
   for (const s of segments) { s.tiny = !s.whole && s.thick < median * 0.3 && s.thick < floor; if (s.tiny) tiny++; }
   const maxGap = gapLimit(st);
-  let box = null;
-  if (br) {
+  const boxes = brs.map(br => {
+    if (!br) return null;
     const poly = [[br[0] + h, br[1] + h], [br[2] - h, br[1] + h], [br[2] - h, br[3] - h], [br[0] + h, br[3] - h]];
-    if (poly[1][0] - poly[0][0] > 1e-6 && poly[2][1] - poly[1][1] > 1e-6) box = { rect: br, poly, d: roundedPath(poly, h) };
-  }
-  return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap, box };
+    return poly[1][0] - poly[0][0] > 1e-6 && poly[2][1] - poly[1][1] > 1e-6 ? { rect: br, poly, d: roundedPath(poly, h) } : null;
+  });
+  return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap, boxes, box: boxes[0] || null };
 }
 
 // Gap limits, in zone px. They scale with the zone's short edge: a 1080px

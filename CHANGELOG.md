@@ -17,6 +17,29 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.1] – 2026-12-04
+
+### Added
+- Brand headlines picker (the ten headlines from the guidelines) for
+  headlines in shapes and in the text frame.
+- Logos: BSMH, Bon Secours and Mercy Health in horizontal, stacked and symbol
+  versions (vector, from the brand Figma file), with adjustable width.
+  Full-color on white, white on color fills.
+- Logo in the text frame: bottom left for top-left alignment; under the text
+  with extra room for middle left (left aligned) and centred (centred).
+- Logo frame: an optional second frame holding just a logo, always centred.
+  Frames snap to each other and can't overlap.
+- Logo / headline color check: MH Blue only with Mercy Health, BS Blue with
+  BSMH and Bon Secours. Picking a logo matches the text frame's headline;
+  mismatches and mixed brands are flagged, with a "Match all" fix.
+- Concentric corners: where a shape wraps around a frame corner, its inside
+  corner is rounded concentric with the frame's corner.
+- Tiny-shape warnings on the Text tab, to watch while placing frames.
+
+### Changed
+- The text box is now called the text frame. Its outline is stroked inside
+  the edge.
+
 ## [0.4.0] – 2026-12-04
 
 ### Added

@@ -179,18 +179,42 @@ function largest(want, min, fits) {
 // Text box: blocks stacked inside a rectangle with padding that scales with
 // the text. align: 'tl' top left, 'ml' middle left, 'cc' centred.
 export const boxPad = S => S * 0.5;
-export function fitBox(blocks, want, rect, align, min = 1) {
+export function fitBox(blocks, want, rect, align, min = 1, logo = null) {
+  // logo: { w, h } wanted size. Top left: the logo sits at the bottom left of
+  // the frame. Middle left / centred: it sits under the text with a little
+  // extra room, left aligned or centred.
   const [x0, y0, x1, y1] = rect;
-  const lay = S => { const p = boxPad(S); return stack(blocks, S, x1 - x0 - 2 * p, align === 'cc' ? 'center' : 'left'); };
-  const fits = S => { const p = boxPad(S), st = lay(S); return !st.overflow && st.height <= y1 - y0 - 2 * p && st.width <= x1 - x0 - 2 * p + 1e-6; };
+  const al = align === 'cc' ? 'center' : 'left';
+  const geo = S => {
+    const p = boxPad(S), iw = x1 - x0 - 2 * p, ih = y1 - y0 - 2 * p;
+    let lw = 0, lh = 0, lg = 0;
+    if (logo) {
+      lw = Math.max(0, Math.min(logo.w, iw, ih * logo.w / logo.h));
+      lh = lw * logo.h / logo.w;
+      if (blocks.length) lg = (align === 'tl' ? 0.5 : 0.6) * S;
+    }
+    return { p, iw, ih, lw, lh, lg };
+  };
+  const lay = S => stack(blocks, S, geo(S).iw, al);
+  const fits = S => {
+    if (!blocks.length) return true;
+    const g = geo(S), st = lay(S);
+    return !st.overflow && st.width <= g.iw + 1e-6 && st.height + (logo ? g.lg + g.lh : 0) <= g.ih;
+  };
   let S = largest(want, min, fits);
   const scaled = S === null ? 'overflow' : S < want - 1e-6;
   if (S === null) S = min;
-  const p = boxPad(S), st = lay(S);
-  const innerW = x1 - x0 - 2 * p;
-  const x = align === 'cc' ? x0 + p + (innerW - st.width) / 2 : x0 + p;
-  const y = align === 'tl' ? y0 + p : y0 + (y1 - y0 - st.height) / 2;
-  return { S, scaled, stack: st, x, y };
+  const g = geo(S), st = blocks.length ? lay(S) : { lines: [], width: 0, height: 0, overflow: false };
+  const total = st.height + (logo ? g.lg + g.lh : 0);
+  const x = align === 'cc' ? x0 + g.p + (g.iw - st.width) / 2 : x0 + g.p;
+  const y = align === 'tl' ? y0 + g.p : y0 + (y1 - y0 - total) / 2;
+  let lp = null;
+  if (logo && g.lw > 0) {
+    const lx = align === 'cc' ? x0 + g.p + (g.iw - g.lw) / 2 : x0 + g.p;
+    const ly = align === 'tl' ? y1 - g.p - g.lh : y + st.height + g.lg;
+    lp = { x: lx, y: ly, w: g.lw, h: g.lh };
+  }
+  return { S, scaled, stack: st, x, y, logo: lp };
 }
 
 // Headline in a pattern shape: the block is centred in the shape and may wrap

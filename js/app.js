@@ -1,10 +1,11 @@
 import { PATTERNS } from './patterns.js';
 import { VERSION } from './version.js';
-import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimits, signedArea } from './geometry.js';
+import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimits, signedArea, roundedPath } from './geometry.js';
 import * as COL from './color.js';
 import { toSVG, toPNG, toPDF, download } from './export.js';
 import * as PH from './photos.js';
 import * as TX from './text.js';
+import * as LG from './logos.js';
 
 // Pattern size 100% = the size the tool starts each pattern at in an
 // HD (1920 x 1080) zone: centred, with lines on the top and bottom edges.
@@ -56,7 +57,7 @@ const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 's
 // family, acc = accent for monochrome, colors = auto colours by shape id,
 // manual = colours picked by hand (kept when randomizing).
 const DEFAULTS = { unit: 'px', n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1,
-  cs: 'gray', fam: 'B', acc: 'Y', seed: 1, colors: {}, manual: {}, photos: [], texts: [], box: null };
+  cs: 'gray', fam: 'B', acc: 'Y', seed: 1, colors: {}, manual: {}, photos: [], texts: [], box: null, box2: null };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
 // Photos are kept in this browser (too big for the link). A photo placed on a
@@ -74,7 +75,7 @@ const scaleOf = st => BASE[st.n] * (st.size / 100) * Math.min(st.W, st.H) / 1080
 const rawEngine = st => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy, stretchX: st.sx, stretchY: st.sy });
 const limitsOf = (st = S) => gapLimits(rawEngine(st));
 const gapOf = (st = S) => { const L = limitsOf(st); return clamp(st.gap, L.min, L.max); };
-const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st), box: st.box ? { x: st.box.x, y: st.box.y, w: st.box.w, h: st.box.h } : null });
+const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st), boxes: [st.box, st.box2].map(b => (b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null)) });
 const isStretched = (st = S) => Math.abs(st.sx - 1) > 1e-6 || Math.abs(st.sy - 1) > 1e-6;
 
 let viewFit = { v: 1, x0: 0, y0: 0 };
@@ -173,19 +174,21 @@ function setUnit(unit) {
   if (unit === 'px') { patch.W = Math.round(patch.W); patch.H = Math.round(patch.H); }
   // the text box and text sizes scale with the zone, so the layout looks the same
   const fx = unit === 'px' ? patch.W / S.W : f, fy = unit === 'px' ? patch.H / S.H : f;
-  if (S.box) patch.box = { ...S.box, x: S.box.x * fx, y: S.box.y * fy, w: S.box.w * fx, h: S.box.h * fy, size: Math.max(1, Math.round(S.box.size * f)) };
+  const scaleLogo = l => (l ? { ...l, width: Math.max(1, Math.round(l.width * f)) } : l);
+  if (S.box) patch.box = { ...S.box, x: S.box.x * fx, y: S.box.y * fy, w: S.box.w * fx, h: S.box.h * fy, size: Math.max(1, Math.round(S.box.size * f)), logo: scaleLogo(S.box.logo) };
+  if (S.box2) patch.box2 = { ...S.box2, x: S.box2.x * fx, y: S.box2.y * fy, w: S.box2.w * fx, h: S.box2.h * fy, logo: scaleLogo(S.box2.logo) };
   if (S.texts.length) patch.texts = S.texts.map(t => ({ ...t, size: Math.max(1, Math.round(t.size * f)) }));
   // switching back and forth without touching anything returns the same gap
   // and zone (whole points/pixels would otherwise drift, e.g. 10 px → 2 pt → 8 px)
   if (unitMemo && unitMemo.to === S.unit && unitMemo.after === JSON.stringify([S.W, S.H, S.gap])) {
-    const { box, texts, ...rest } = unitMemo.before;
+    const { box, box2, texts, ...rest } = unitMemo.before;
     Object.assign(patch, rest);
-    if (unitMemo.afterText === JSON.stringify([S.box, S.texts])) Object.assign(patch, { box, texts });
+    if (unitMemo.afterText === JSON.stringify([S.box, S.box2, S.texts])) Object.assign(patch, { box, box2, texts });
   }
-  unitMemo = { to: unit, before: { W: S.W, H: S.H, gap: S.gap, box: S.box, texts: S.texts } };
+  unitMemo = { to: unit, before: { W: S.W, H: S.H, gap: S.gap, box: S.box, box2: S.box2, texts: S.texts } };
   setState(patch);
   unitMemo.after = JSON.stringify([S.W, S.H, S.gap]);
-  unitMemo.afterText = JSON.stringify([S.box, S.texts]);
+  unitMemo.afterText = JSON.stringify([S.box, S.box2, S.texts]);
   flash(unit === 'in' ? `Print: ${fmtIn(S.W)} × ${fmtIn(S.H)} in, gaps in points. Exports a CMYK PDF.` : `Digital: ${S.W} × ${S.H} px. Exports PNG or SVG.`);
 }
 document.querySelectorAll('#unitList button').forEach(b => { b.onclick = () => setUnit(b.dataset.unit); });
@@ -352,7 +355,7 @@ function render() {
   stage.classList.toggle('coloring', activeTab === 1 && S.cs !== 'gray');
   stage.classList.toggle('photoing', activeTab === 2);
   stage.classList.toggle('texting', activeTab === 3);
-  stage.classList.toggle('drawing-box', activeTab === 3 && textMode === 'draw');
+  stage.classList.toggle('drawing-box', activeTab === 3 && !!textMode);
   stage.classList.toggle('photo-focus', activeTab === 2 && photoMode === 'focus');
   status(res);
   syncColorPanel();
@@ -400,9 +403,9 @@ function gapHint() {
 
 function banner() {
   const b = $('banner');
-  if (activeTab === 3 && textMode === 'draw') {
+  if (activeTab === 3 && !!textMode) {
     b.className = 'banner info'; b.hidden = false;
-    b.innerHTML = `<span><b>Text box:</b> drag on the canvas to draw it. Edges snap to pattern lines; hold Alt to place freely.</span><button id="pkX">Cancel</button>`;
+    b.innerHTML = `<span><b>${textMode === 'box' ? 'Text frame' : 'Logo frame'}:</b> drag on the canvas to draw it. Edges snap to pattern lines; hold Alt to place freely.</span><button id="pkX">Cancel</button>`;
     $('pkX').onclick = () => { textMode = null; render(); };
     return;
   }
@@ -467,7 +470,7 @@ function setState(patch, { hash = true, record = true } = {}) {
 // ---------------- undo / redo ----------------
 // Every change is recorded. Quick runs of changes (a slider drag, scrolling,
 // one button that moves and resizes) are grouped into a single step.
-const HIST_KEYS = ['texts', 'box', 'photos', 'unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
+const HIST_KEYS = ['texts', 'box', 'box2', 'photos', 'unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
 const snap = () => JSON.parse(JSON.stringify(Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]))));
 const sameSnap = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hist = { list: [], i: -1 };
@@ -1214,16 +1217,29 @@ PH.loadFiles(S.photos).then(() => { photoListKey = ''; render(); });
 
 // ---------------- text ----------------
 // S.texts: headlines in shapes [{ shape, text, align, size, color }]
-// S.box:   the one text box { x, y, w, h, fill, outline, align, size, label, headline, lead, body, colors }
-let textSel = null;          // { kind: 'shape', id } | { kind: 'box' } | null
-let textMode = null;         // 'draw' while drawing the text box
+// S.box:   the text frame { x, y, w, h, fill, outline, align, size, label, headline, lead, body, colors, logo }
+// S.box2:  the logo frame { x, y, w, h, fill, outline, logo }
+// logo:    { brand: 'bsmh'|'bs'|'mh', lockup: 'h'|'s'|'y', width } (pt)
+let textSel = null;          // { kind: 'shape', id } | { kind: 'box', which: 'box'|'box2' } | null
+let textMode = null;         // 'box' | 'box2' while drawing that frame
+const FRAMES = ['box', 'box2'];
 const minShapeText = () => (S.unit === 'in' ? 14 : 24);       // smallest headline allowed in a shape
 const defaultTextSize = () => Math.max(12, Math.round(Math.min(S.W, S.H) * 0.07));
 const maxTextSize = () => Math.max(24, Math.round(Math.min(S.W, S.H) * 0.3));
+const defaultLogoWidth = () => Math.max(24, Math.round(Math.min(S.W, S.H) * 0.22));
+const maxLogoWidth = () => Math.max(48, Math.round(Math.max(S.W, S.H)));
 const OUTLINE = { hex: '#C1C3C2', cmyk: [24, 18, 20, 0] };      // Gray 200
 const outlineWidth = () => (S.unit === 'in' ? 1 : Math.max(1, Math.round(Math.min(S.W, S.H) / 540)));
+// Brand headlines from the guidelines
+const BRAND_HEADLINES = [
+  'The strongest spirit in health care', 'Good will be done', 'Grow toward greatness',
+  'Whatever you do, do it with your whole heart', 'Let’s put good to work',
+  'Caring makes the heart grow stronger', 'Care and pride and joy', 'Big hearts wanted',
+  'Where passion and purpose collide', 'Your best is yet to come',
+];
+const headlineOptions = () => '<option value="">Brand headlines…</option>' + BRAND_HEADLINES.map((h, i) => `<option value="${i}">${h}</option>`).join('');
 
-// The biggest visible piece of a shape (a text box can cut a shape in two).
+// The biggest visible piece of a shape (a frame can cut a shape in two).
 function shapeSeg(res, id) {
   let best = null, ba = -1;
   for (const sg of res.segments) if (sg.shapeId === id) { const a = Math.abs(signedArea(sg.poly)); if (a > ba) { ba = a; best = sg; } }
@@ -1236,6 +1252,7 @@ function strongColors() {
   return COL.allowedColors(S.cs, S.fam, S.acc).filter(k => COL.tintOf(k) === 1);
 }
 function boxFills() { return ['W', ...(S.cs === 'gray' ? [] : strongColors())]; }
+const frameRes = (res, which) => (res.boxes ? res.boxes[FRAMES.indexOf(which)] : null);
 
 // cached fitting (it runs on every render while the pattern moves)
 const fitCache = new Map();
@@ -1253,9 +1270,30 @@ function canHoldText(seg) {
   return !!cached('ok|' + minShapeText() + '|' + polyKey(rel), () => TX.fitShape('Headline', minShapeText(), rel, 'center', minShapeText()));
 }
 
+// ---- logos and brand colours ----
+const logoBrands = () => [...new Set(FRAMES.map(k => S[k] && S[k].logo && S[k].logo.brand).filter(Boolean))];
+// The headline blue that goes with the logos in this design (null if none / mixed)
+function expectedBlue() { const b = logoBrands(); return b.length === 1 ? LG.BRAND_BLUE[b[0]] : null; }
+// Headlines using the other blue: [{ kind: 'shape', id } | { kind: 'box' }]
+function brandMismatches(lay) {
+  const want = expectedBlue();
+  if (!want) return [];
+  const out = [];
+  for (const s of lay.shapes) if (s.fit && s.okBg && (s.color === 'B1' || s.color === 'M1') && s.color !== want) out.push({ kind: 'shape', id: s.t.shape });
+  if (lay.box && lay.box.blocks.some(b => b.style === 'headline' && (b.color === 'B1' || b.color === 'M1') && b.color !== want)) out.push({ kind: 'box' });
+  return out;
+}
+function fixBrandColors() {
+  const want = expectedBlue();
+  if (!want) return;
+  const patch = { texts: S.texts.map(t => ((t.color === 'B1' || t.color === 'M1') ? { ...t, color: want } : t)) };
+  if (S.box) patch.box = { ...S.box, colors: { ...S.box.colors, headline: want } };
+  setState(patch);
+}
+
 // Layout of everything textual for this render.
 function textLayout(res, colorOf, owner) {
-  const out = { shapes: [], box: null };
+  const out = { shapes: [], box: null, box2: null };
   if (!TX.isReady()) return out;
   for (const t of S.texts) {
     if (!t.text.trim()) continue;
@@ -1271,26 +1309,65 @@ function textLayout(res, colorOf, owner) {
     const fit = f0 && { ...f0, x: f0.x + ox, y: f0.y + oy };
     out.shapes.push({ t, seg, bg, okBg, color, fit });
   }
-  if (S.box && res.box) {
+  const fr = frameRes(res, 'box');
+  if (S.box && fr) {
     const b = S.box, fill = boxFills().includes(b.fill) ? b.fill : 'W';
     const blocks = TX.ORDER.filter(k => (b[k] || '').trim()).map(k => {
       const allowed = TX.textColorsFor(k, fill === 'W');
       return { style: k, text: b[k], color: allowed.includes(b.colors[k]) ? b.colors[k] : allowed[0] };
     });
-    const [x0, y0] = res.box.poly[0], [x1, y1] = res.box.poly[2];
-    const fit = blocks.length ? cached(['b', JSON.stringify(blocks), b.size, b.align, x0, y0, x1, y1].join('|'), () => TX.fitBox(blocks, b.size, [x0, y0, x1, y1], b.align, 4)) : null;
+    const logo = b.logo && LG.logoSize(b.logo.brand, b.logo.lockup);
+    const lg = logo && { w: b.logo.width, h: b.logo.width * logo.h / logo.w };
+    const [x0, y0] = fr.poly[0], [x1, y1] = fr.poly[2];
+    const fit = blocks.length || lg ? cached(['b', JSON.stringify(blocks), b.size, b.align, JSON.stringify(b.logo || null), x0, y0, x1, y1].join('|'), () => TX.fitBox(blocks, b.size, [x0, y0, x1, y1], b.align, 4, lg)) : null;
     out.box = { fill, fit, blocks };
+  }
+  const f2 = frameRes(res, 'box2');
+  if (S.box2 && f2) {
+    const b = S.box2, fill = boxFills().includes(b.fill) ? b.fill : 'W';
+    const [x0, y0] = f2.poly[0], [x1, y1] = f2.poly[2];
+    let logo = null;
+    const sz = b.logo && LG.logoSize(b.logo.brand, b.logo.lockup);
+    if (sz) {
+      const pad = Math.max(gapOf(), 0.1 * Math.min(x1 - x0, y1 - y0));
+      const w = Math.max(1, Math.min(b.logo.width, x1 - x0 - 2 * pad, (y1 - y0 - 2 * pad) * sz.w / sz.h));
+      const h = w * sz.h / sz.w;
+      logo = { x: (x0 + x1 - w) / 2, y: (y0 + y1 - h) / 2, w, h, scaled: w < b.logo.width - 1e-6 };
+    }
+    out.box2 = { fill, logo };
   }
   return out;
 }
 
-// Drawing items [{ d, fill?, stroke?, width? }] for the box and all text.
+// A frame's outline is stroked inside its edge: the same rounded rectangle
+// inset by half the stroke.
+function insideOutline(fr, w) {
+  const h = gapOf() / 2, i = w / 2;
+  const [a, b] = fr.poly[0], [c, d] = fr.poly[2];
+  const poly = [[a + i, b + i], [c - i, b + i], [c - i, d - i], [a + i, d - i]];
+  return roundedPath(poly, Math.max(0, h - i));
+}
+
+// Drawing items [{ d, fill?, stroke?, width?, evenodd? }] for the frames, logos and text.
 function textItems(lay, res) {
   const items = [];
+  const frame = (which, L) => {
+    const fr = frameRes(res, which);
+    items.push({ d: fr.d, fill: { hex: COL.colorHex(L.fill), cmyk: COL.colorCmyk(L.fill) } });
+    if (S[which].outline && L.fill === 'W') items.push({ d: insideOutline(fr, outlineWidth()), stroke: OUTLINE, width: outlineWidth() });
+  };
   if (lay.box) {
-    items.push({ d: res.box.d, fill: { hex: COL.colorHex(lay.box.fill), cmyk: COL.colorCmyk(lay.box.fill) } });
-    if (S.box.outline && lay.box.fill === 'W') items.push({ d: res.box.d, stroke: OUTLINE, width: outlineWidth() });
-    if (lay.box.fit) for (const p of TX.stackPaths(lay.box.fit.stack, lay.box.fit.x, lay.box.fit.y)) items.push({ d: p.d, fill: TX.TEXT_COLORS[p.color] });
+    frame('box', lay.box);
+    const f = lay.box.fit;
+    if (f) {
+      for (const p of TX.stackPaths(f.stack, f.x, f.y)) items.push({ d: p.d, fill: TX.TEXT_COLORS[p.color] });
+      if (f.logo && S.box.logo) items.push(...LG.logoItems(S.box.logo.brand, S.box.logo.lockup, f.logo.x, f.logo.y, f.logo.w, lay.box.fill !== 'W'));
+    }
+  }
+  if (lay.box2) {
+    frame('box2', lay.box2);
+    const l = lay.box2.logo;
+    if (l) items.push(...LG.logoItems(S.box2.logo.brand, S.box2.logo.lockup, l.x, l.y, l.w, lay.box2.fill !== 'W'));
   }
   for (const s of lay.shapes) {
     if (!s.fit || !s.okBg) continue;
@@ -1301,35 +1378,43 @@ function textItems(lay, res) {
 }
 const itemsSVG = (items, attrs = '') => items.map(it => it.stroke
   ? `<path d="${it.d}" fill="none" stroke="${it.stroke.hex}" stroke-width="${it.width}"${attrs}/>`
-  : `<path d="${it.d}" fill="${it.fill.hex}"${attrs}/>`).join('');
+  : `<path d="${it.d}" fill="${it.fill.hex}"${it.evenodd ? ' fill-rule="evenodd"' : ''}${attrs}/>`).join('');
 
 function textOverlay(lay, res, px) {
   let h = '';
-  // the box takes clicks on the Text tab (move it), and shows handles when selected
-  if (res.box) h += `<path data-box="1" d="${res.box.d}" fill="transparent" pointer-events="all"/>`;
+  // tiny edge pieces: worth watching while placing a frame
+  const tiny = res.segments.filter(s => s.tiny);
   const bad = lay.shapes.filter(s => s.seg && (!s.okBg || !s.fit));
-  if (bad.length) h += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">${bad.map(s => `<path d="${s.seg.d}"/>`).join('')}</g>`;
+  const warn = [...tiny.map(s => s.d), ...bad.map(s => s.seg.d)];
+  if (warn.length) h += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">${warn.map(d => `<path d="${d}"/>`).join('')}</g>`;
+  // frames take clicks on the Text tab (select / move)
+  for (const which of FRAMES) { const fr = frameRes(res, which); if (fr) h += `<path data-box="${which}" d="${fr.d}" fill="transparent" pointer-events="all"/>`; }
   if (textSel && textSel.kind === 'shape') {
     const seg = shapeSeg(res, textSel.id);
     if (seg) h += `<path d="${seg.d}" fill="none" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none"/>`;
   }
-  if (textSel && textSel.kind === 'box' && res.box) {
-    const [x0, y0, x1, y1] = res.box.rect;
+  const fr = textSel && textSel.kind === 'box' && frameRes(res, textSel.which);
+  if (fr) {
+    const [x0, y0, x1, y1] = fr.rect, which = textSel.which;
     h += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="none" stroke="#0033A0" stroke-width="${2 * px}" stroke-dasharray="${6 * px} ${4 * px}" pointer-events="none"/>`;
     const hs = 9 * px, pts = { nw: [x0, y0], n: [(x0 + x1) / 2, y0], ne: [x1, y0], e: [x1, (y0 + y1) / 2], se: [x1, y1], s: [(x0 + x1) / 2, y1], sw: [x0, y1], w: [x0, (y0 + y1) / 2] };
     const cur = { nw: 'nwse', se: 'nwse', ne: 'nesw', sw: 'nesw', n: 'ns', s: 'ns', e: 'ew', w: 'ew' };
-    for (const [k, [x, y]] of Object.entries(pts)) h += `<rect data-handle="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" fill="#fff" stroke="#0033A0" stroke-width="${1.5 * px}" style="cursor:${cur[k]}-resize"/>`;
+    for (const [k, [x, y]] of Object.entries(pts)) h += `<rect data-handle="${k}" data-which="${which}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" fill="#fff" stroke="#0033A0" stroke-width="${1.5 * px}" style="cursor:${cur[k]}-resize"/>`;
   }
   return h;
 }
 
-// ---- snapping for the text box ----
+// ---- snapping and dragging frames ----
 let boxSnap = null;
-function snapTargets() {
-  const st = engineState({ ...S, box: null });
+function snapTargets(which) {
+  const st = engineState({ ...S, box: null, box2: null });
   const m = maskOf(S);
   const L = axisLines(st, m);
-  return { xs: [...new Set([...L.xs, ...L.vx, m[0], m[2]])], ys: [...new Set([...L.ys, ...L.vy, m[1], m[3]])], m };
+  const xs = [...L.xs, ...L.vx, m[0], m[2]], ys = [...L.ys, ...L.vy, m[1], m[3]];
+  // the other frame's edges too, so the two line up
+  const o = S[which === 'box' ? 'box2' : 'box'];
+  if (o) { xs.push(o.x, o.x + o.w); ys.push(o.y, o.y + o.h); }
+  return { xs: [...new Set(xs)], ys: [...new Set(ys)], m };
 }
 function snapVal(v, arr, thr) {
   let best = v, bd = thr;
@@ -1337,9 +1422,12 @@ function snapVal(v, arr, thr) {
   return best;
 }
 const boxThr = () => 8 / viewFit.v;
-function newBox(r) {
-  return { x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1], fill: 'W', outline: false, align: 'tl', size: Math.max(12, Math.round(Math.min(S.W, S.H) * 0.06)),
-    label: '', headline: 'Headline', lead: '', body: '', colors: { label: 'K', headline: 'B1', lead: 'K', body: 'K' } };
+function newFrame(which, r) {
+  const base = { x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1], fill: 'W', outline: false };
+  const brand = logoBrands()[0] || 'bsmh';
+  if (which === 'box2') return { ...base, logo: { brand, lockup: 's', width: defaultLogoWidth() } };
+  return { ...base, align: 'tl', size: Math.max(12, Math.round(Math.min(S.W, S.H) * 0.06)), logo: null,
+    label: '', headline: 'Headline', lead: '', body: '', colors: { label: 'K', headline: expectedBlue() || 'B1', lead: 'K', body: 'K' } };
 }
 function rectFromDrag(d, p, free) {
   const T = boxSnap, thr = free ? 0 : boxThr();
@@ -1371,24 +1459,33 @@ function rectFromDrag(d, p, free) {
   return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)];
 }
 const minBoxSide = () => Math.max(gapOf() * 4, Math.min(S.W, S.H) * 0.06);
+const rectOf = b => [b.x, b.y, b.x + b.w, b.y + b.h];
+// frames may touch but not overlap (their gap would be lost)
+function framesOverlap() {
+  if (!S.box || !S.box2) return false;
+  const a = rectOf(S.box), b = rectOf(S.box2), e = 1e-6;
+  return a[0] < b[2] - e && b[0] < a[2] - e && a[1] < b[3] - e && b[1] < a[3] - e;
+}
 
 function textPointerDown(e) {
   const p = zonePoint(e);
   const handle = e.target.getAttribute && e.target.getAttribute('data-handle');
   const onBox = e.target.getAttribute && e.target.getAttribute('data-box');
   const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
-  if (textMode === 'draw') {
-    boxSnap = snapTargets();
+  if (textMode) {
+    const which = textMode;
+    boxSnap = snapTargets(which);
     const start = [snapVal(p[0], boxSnap.xs, e.altKey ? 0 : boxThr()), snapVal(p[1], boxSnap.ys, e.altKey ? 0 : boxThr())];
-    drag = { text: true, mode: 'draw', start, rect: [start[0], start[1], start[0], start[1]], prev: S.box, moved: false };
+    drag = { text: true, which, mode: 'draw', start, rect: [start[0], start[1], start[0], start[1]], prev: S[which], moved: false };
     stage.setPointerCapture(e.pointerId);
     return;
   }
-  if ((handle || onBox) && S.box) {
-    textSel = { kind: 'box' };
-    boxSnap = snapTargets();
-    const r = [S.box.x, S.box.y, S.box.x + S.box.w, S.box.y + S.box.h];
-    drag = { text: true, mode: handle || 'move', p0: p, rect: r, moved: false };
+  if (handle || onBox) {
+    const which = handle ? e.target.getAttribute('data-which') : onBox;
+    if (!S[which]) return;
+    textSel = { kind: 'box', which };
+    boxSnap = snapTargets(which);
+    drag = { text: true, which, mode: handle || 'move', p0: p, rect: rectOf(S[which]), prev: S[which], moved: false };
     stage.setPointerCapture(e.pointerId); stage.classList.add('dragging');
     render();
     return;
@@ -1408,49 +1505,73 @@ function textPointerMove(e) {
   const p = zonePoint(e);
   if (!drag.moved && drag.mode !== 'draw' && Math.hypot(p[0] - drag.p0[0], p[1] - drag.p0[1]) * viewFit.v < 3) return;
   drag.moved = true;
-  const r = rectFromDrag(drag, p, e.altKey);
-  if (drag.mode === 'draw') {
-    const base = S.box || newBox(r);
-    setState({ box: { ...base, x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1] } }, { hash: false, record: false });
-  } else setState({ box: { ...S.box, x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1] } }, { hash: false, record: false });
+  const r = rectFromDrag(drag, p, e.altKey), which = drag.which;
+  const base = S[which] || newFrame(which, r);
+  setState({ [which]: { ...base, x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1] } }, { hash: false, record: false });
 }
 function textPointerUp(d) {
+  const which = d.which, f = S[which];
   if (d.mode === 'draw') {
     textMode = null;
-    if (!S.box || S.box.w < minBoxSide() || S.box.h < minBoxSide()) {
-      setState({ box: d.prev }, { record: false });
-      flash('Drag to draw a bigger text box.');
-    } else { textSel = { kind: 'box' }; commit(); writeHash(); flash('Text box added. Type your text in the panel.'); }
-  } else if (d.moved) {
-    if (S.box.w < minBoxSide() || S.box.h < minBoxSide()) {
-      const w = Math.max(S.box.w, minBoxSide()), h = Math.max(S.box.h, minBoxSide());
-      setState({ box: { ...S.box, w, h } }, { record: false });
-    }
-    commit(); writeHash();
+    if (!f || f.w < minBoxSide() || f.h < minBoxSide()) { setState({ [which]: d.prev }, { record: false }); flash('Drag to draw a bigger frame.'); render(); return; }
+  } else if (!d.moved) { render(); return; }
+  if (framesOverlap()) {
+    setState({ [which]: d.prev }, { record: false });
+    flash('The text frame and logo frame can’t overlap.');
+    render();
+    return;
   }
-  render();
+  if (f.w < minBoxSide() || f.h < minBoxSide()) setState({ [which]: { ...f, w: Math.max(f.w, minBoxSide()), h: Math.max(f.h, minBoxSide()) } }, { record: false });
+  if (d.mode === 'draw') { textSel = { kind: 'box', which }; flash(which === 'box' ? 'Text frame added. Type your text in the panel.' : 'Logo frame added. Pick the logo in the panel.'); }
+  commit(); writeHash(); render();
 }
 
 // ---- panel ----
 const setText = (shape, patch) => {
   const has = S.texts.some(t => t.shape === shape);
   const texts = has ? S.texts.map(t => (t.shape === shape ? { ...t, ...patch } : t))
-    : [...S.texts, { shape, text: '', align: 'left', size: defaultTextSize(), color: 'B1', ...patch }];
+    : [...S.texts, { shape, text: '', align: 'left', size: defaultTextSize(), color: expectedBlue() || 'B1', ...patch }];
   setState({ texts: texts.filter(t => t.text.trim() || t.shape === shape) });
 };
-const setBox = patch => setState({ box: { ...S.box, ...patch } });
+const curFrame = () => (textSel && textSel.kind === 'box' ? textSel.which : null);
+const setFrame = patch => { const w = curFrame(); if (w && S[w]) setState({ [w]: { ...S[w], ...patch } }); };
+const setLogo = patch => {
+  const w = curFrame(); if (!w || !S[w]) return;
+  const cur = S[w].logo || { brand: logoBrands()[0] || 'bsmh', lockup: 's', width: defaultLogoWidth() };
+  const logo = patch === null ? null : { ...cur, ...patch };
+  const next = { ...S[w], logo };
+  // picking a brand sets the text frame's headline to that brand's blue
+  if (logo && patch.brand && S.box && (S.box.colors.headline === 'B1' || S.box.colors.headline === 'M1')) {
+    const want = LG.BRAND_BLUE[logo.brand];
+    if (w === 'box') next.colors = { ...next.colors, headline: want };
+    else setTimeout(() => S.box && setState({ box: { ...S.box, colors: { ...S.box.colors, headline: want } } }), 0);
+  }
+  setState({ [w]: next });
+};
 const chip = (v, label, on) => `<button type="button" role="radio" data-v="${v}" aria-checked="${on}">${label}</button>`;
 const colorChip = (k, on) => `<button type="button" role="radio" data-v="${k}" aria-checked="${on}"><i style="background:${TX.TEXT_COLORS[k].hex}"></i>${TX.TEXT_COLORS[k].name}</button>`;
 const swatchBtn = (k, on) => `<button type="button" data-v="${k}" aria-pressed="${on}" title="${COL.colorName(k)}" aria-label="${COL.colorName(k)}" style="background:${COL.colorHex(k)}"></button>`;
 
+function brandWarnHTML(lay) {
+  const b = logoBrands();
+  if (b.length > 1) return `<p class="hint warn-box">⚠ The two frames use logos from different brands (${b.map(x => LG.BRANDS[x]).join(', ')}).</p>`;
+  const mm = brandMismatches(lay);
+  if (!mm.length) return '';
+  const want = expectedBlue();
+  return `<p class="hint warn-box">⚠ With the ${LG.BRANDS[b[0]]} logo, headlines should be ${TX.TEXT_COLORS[want].name}. ${mm.length} headline${mm.length > 1 ? 's use' : ' uses'} the other blue. <button type="button" class="linkbtn" data-fixbrand="1">Match all</button></p>`;
+}
+
 function syncTextPanel() {
   if (activeTab !== 3) return;
-  if (textSel && textSel.kind === 'box' && !S.box) textSel = null;
-  const lay = last.text || { shapes: [], box: null };
-  $('btnDrawBox').textContent = textMode === 'draw' ? 'Drag on the canvas…' : S.box ? 'Redraw text box' : 'Draw text box';
-  $('btnDrawBox').classList.toggle('active', textMode === 'draw');
+  if (textSel && textSel.kind === 'box' && !S[textSel.which]) textSel = null;
+  const lay = last.text || { shapes: [], box: null, box2: null };
+  $('btnDrawBox').textContent = textMode === 'box' ? 'Drag on the canvas…' : S.box ? 'Redraw text frame' : 'Draw text frame';
+  $('btnDrawBox').classList.toggle('active', textMode === 'box');
+  $('btnDrawLogo').textContent = textMode === 'box2' ? 'Drag on the canvas…' : S.box2 ? 'Redraw logo frame' : 'Draw logo frame';
+  $('btnDrawLogo').classList.toggle('active', textMode === 'box2');
   $('txtShapeGroup').hidden = !(textSel && textSel.kind === 'shape');
   $('txtBoxGroup').hidden = !(textSel && textSel.kind === 'box');
+  $('txtBrandWarn').innerHTML = brandWarnHTML(lay);
   if (textSel && textSel.kind === 'shape') {
     const id = textSel.id, t = S.texts.find(x => x.shape === id);
     const L = lay.shapes.find(s => s.t.shape === id);
@@ -1461,6 +1582,7 @@ function syncTextPanel() {
     if (!ok) $('txtRecolorSw').innerHTML = strongColors().map(k => `<button type="button" data-v="${k}" class="named" style="background:${COL.colorHex(k)}">${COL.colorName(k)}</button>`).join('');
     const ta = $('txtShapeText');
     if (document.activeElement !== ta) ta.value = t ? t.text : '';
+    if (!$('txtShapeHeadlines').options.length) $('txtShapeHeadlines').innerHTML = headlineOptions();
     const align = t ? t.align : 'left';
     $('txtShapeAlign').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', b.dataset.v === align));
     const allowed = TX.textColorsFor('headline', bg === 'W');
@@ -1474,36 +1596,55 @@ function syncTextPanel() {
       : L.fit.scaled ? `Scaled to ${Math.round(L.fit.S)} pt to fit the shape.` : `${Math.round(L.fit.S)} pt.`;
     $('btnTxtRemove').disabled = !t;
   }
-  if (textSel && textSel.kind === 'box' && S.box) {
-    const b = S.box, fills = boxFills(), fill = fills.includes(b.fill) ? b.fill : 'W';
+  const w = curFrame();
+  if (w && S[w]) {
+    const b = S[w], fills = boxFills(), fill = fills.includes(b.fill) ? b.fill : 'W';
+    const isText = w === 'box';
+    $('txtBoxTitle').textContent = isText ? 'Text frame' : 'Logo frame';
     $('boxFill').innerHTML = fills.map(k => swatchBtn(k, k === fill)).join('');
     $('boxFill').className = 'swatches' + (fills.length > 4 ? '' : ' narrow');
     $('boxOutlineWrap').hidden = fill !== 'W';
     $('boxOutline').checked = !!b.outline;
-    $('boxAlign').querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', x.dataset.v === b.align));
-    for (const el of [$('boxSize'), $('boxSizeNum')]) { el.max = maxTextSize(); if (document.activeElement !== el) el.value = b.size; }
-    const f = lay.box && lay.box.fit;
-    const sizes = f ? TX.ORDER.filter(k => (b[k] || '').trim()).map(k => `${TX.STYLES[k].name} ${+(f.S * TX.RATIO[k]).toFixed(1)}`).join(' · ') + ' pt' : '';
-    $('boxFit').textContent = !f ? 'Type some text below.' : f.scaled === 'overflow' ? `⚠ The text doesn't fit. Make the box bigger or shorten the text. (${sizes})`
-      : f.scaled ? `Scaled down to fit: ${sizes}` : sizes;
-    // fields: rebuild only when the fill (and so the colour choices) changes
-    const key = fill;
-    if ($('boxFields').dataset.key !== key) {
-      $('boxFields').dataset.key = key;
-      $('boxFields').innerHTML = TX.ORDER.map(k => {
-        const allowed = TX.textColorsFor(k, fill === 'W');
-        const input = k === 'label' ? `<input type="text" id="bf_${k}" placeholder="Optional">` : `<textarea id="bf_${k}" rows="${k === 'body' ? 4 : 2}" placeholder="Optional"></textarea>`;
-        return `<div class="tfield"><span>${TX.STYLES[k].name}<small>${{ label: 'Bold, all caps', headline: 'Headline ExtraBold', lead: 'Narrow SemiBold', body: 'Regular' }[k]}</small></span>${input}` +
-          (allowed.length > 1 ? `<div class="chips colors" data-style="${k}" role="radiogroup" aria-label="${TX.STYLES[k].name} color"></div>` : '') + '</div>';
-      }).join('');
-      for (const k of TX.ORDER) $('bf_' + k).oninput = e => setBox({ [k]: e.target.value });
-      $('boxFields').querySelectorAll('.chips').forEach(c => { c.onclick = e => { const x = e.target.closest('button'); if (x) setBox({ colors: { ...S.box.colors, [c.dataset.style]: x.dataset.v } }); }; });
+    $('boxTextOnly').hidden = !isText;
+    $('btnBoxDelete').textContent = isText ? 'Delete text frame' : 'Delete logo frame';
+    // logo
+    const logo = b.logo;
+    $('logoBrand').innerHTML = (isText ? chip('', 'None', !logo) : '') + Object.entries(LG.BRANDS).map(([k, n]) => chip(k, n, !!logo && logo.brand === k)).join('');
+    $('logoOpts').hidden = !logo;
+    if (logo) {
+      $('logoLockup').innerHTML = Object.entries(LG.LOCKUPS).map(([k, n]) => chip(k, n, logo.lockup === k)).join('');
+      for (const el of [$('logoWidth'), $('logoWidthNum')]) { el.max = maxLogoWidth(); if (document.activeElement !== el) el.value = Math.round(logo.width); }
+      const scaled = isText ? (lay.box && lay.box.fit && lay.box.fit.logo && lay.box.fit.logo.w < logo.width - 1e-6) : (lay.box2 && lay.box2.logo && lay.box2.logo.scaled);
+      $('logoFit').textContent = (fill === 'W' ? 'Full-color logo on white.' : 'White logo on a color fill.') + (scaled ? ' Scaled down to fit the frame.' : '') +
+        (isText ? { tl: ' Sits at the bottom left of the frame.', ml: ' Sits under the text, left aligned.', cc: ' Sits under the text, centered.' }[b.align] : ' Always centered in the frame.');
     }
-    for (const k of TX.ORDER) {
-      const el = $('bf_' + k);
-      if (document.activeElement !== el) el.value = b[k] || '';
-      const c = $('boxFields').querySelector(`.chips[data-style="${k}"]`);
-      if (c) { const allowed = TX.textColorsFor(k, fill === 'W'); const cur = allowed.includes(b.colors[k]) ? b.colors[k] : allowed[0]; c.innerHTML = allowed.map(x => colorChip(x, x === cur)).join(''); }
+    if (isText) {
+      $('boxAlign').querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', x.dataset.v === b.align));
+      for (const el of [$('boxSize'), $('boxSizeNum')]) { el.max = maxTextSize(); if (document.activeElement !== el) el.value = b.size; }
+      const f = lay.box && lay.box.fit;
+      const sizes = f && f.stack.lines.length ? TX.ORDER.filter(k => (b[k] || '').trim()).map(k => `${TX.STYLES[k].name} ${+(f.S * TX.RATIO[k]).toFixed(1)}`).join(' · ') + ' pt' : '';
+      $('boxFit').textContent = !sizes ? 'Type some text below.' : f.scaled === 'overflow' ? `⚠ The text doesn't fit. Make the frame bigger or shorten the text. (${sizes})`
+        : f.scaled ? `Scaled down to fit: ${sizes}` : sizes;
+      // fields: rebuild only when the fill (and so the colour choices) changes
+      if ($('boxFields').dataset.key !== fill) {
+        $('boxFields').dataset.key = fill;
+        $('boxFields').innerHTML = TX.ORDER.map(k => {
+          const allowed = TX.textColorsFor(k, fill === 'W');
+          const input = k === 'label' ? `<input type="text" id="bf_${k}" placeholder="Optional">` : `<textarea id="bf_${k}" rows="${k === 'body' ? 4 : 2}" placeholder="Optional"></textarea>`;
+          return `<div class="tfield"><span>${TX.STYLES[k].name}<small>${{ label: 'Bold, all caps', headline: 'Headline ExtraBold', lead: 'Narrow SemiBold', body: 'Regular' }[k]}</small></span>` +
+            (k === 'headline' ? `<select class="headlines" id="bf_headlines">${headlineOptions()}</select>` : '') + input +
+            (allowed.length > 1 ? `<div class="chips colors" data-style="${k}" role="radiogroup" aria-label="${TX.STYLES[k].name} color"></div>` : '') + '</div>';
+        }).join('');
+        for (const k of TX.ORDER) $('bf_' + k).oninput = e => setFrame({ [k]: e.target.value });
+        $('bf_headlines').onchange = e => { if (e.target.value !== '') { setFrame({ headline: BRAND_HEADLINES[+e.target.value] }); e.target.value = ''; } };
+        $('boxFields').querySelectorAll('.chips').forEach(c => { c.onclick = e => { const x = e.target.closest('button'); if (x) setFrame({ colors: { ...S.box.colors, [c.dataset.style]: x.dataset.v } }); }; });
+      }
+      for (const k of TX.ORDER) {
+        const el = $('bf_' + k);
+        if (document.activeElement !== el) el.value = b[k] || '';
+        const c = $('boxFields').querySelector(`.chips[data-style="${k}"]`);
+        if (c) { const allowed = TX.textColorsFor(k, fill === 'W'); const cur = allowed.includes(b.colors[k]) ? b.colors[k] : allowed[0]; c.innerHTML = allowed.map(x => colorChip(x, x === cur)).join(''); }
+      }
     }
   }
 }
@@ -1513,13 +1654,21 @@ function textStatus() {
   const n = S.texts.filter(t => t.text.trim()).length;
   const issues = lay.shapes.filter(s => s.seg && s.t.text.trim() && (!s.okBg || !s.fit)).length + (lay.box && lay.box.fit && lay.box.fit.scaled === 'overflow' ? 1 : 0);
   const scaled = lay.shapes.filter(s => s.fit && s.fit.scaled).length + (lay.box && lay.box.fit && lay.box.fit.scaled === true ? 1 : 0);
-  $('status').innerHTML = `<span><b>${n}</b> headline${n === 1 ? '' : 's'} in shapes</span><span>${S.box ? 'Text box' : 'No text box'}</span>` +
+  const brand = (logoBrands().length > 1 ? 1 : 0) + brandMismatches(lay).length;
+  const tiny = last.res.tiny;
+  const frames = [S.box && 'text frame', S.box2 && 'logo frame'].filter(Boolean);
+  $('status').innerHTML = `<span><b>${n}</b> headline${n === 1 ? '' : 's'} in shapes</span><span>${frames.length ? frames.join(' + ').replace(/^./, c => c.toUpperCase()) : 'No frames'}</span>` +
     (scaled ? `<span>${scaled} scaled to fit</span>` : '') +
-    (issues ? `<span class="warn" title="Outlined in orange. Select it for details.">⚠ ${issues} text issue${issues > 1 ? 's' : ''}</span>` : '');
+    (issues ? `<span class="warn" title="Outlined in orange. Select it for details.">⚠ ${issues} text issue${issues > 1 ? 's' : ''}</span>` : '') +
+    (brand ? `<span class="warn" title="Headline blue should match the logo: MH Blue with Mercy Health, BS Blue with BSMH and Bon Secours.">⚠ Headline color vs logo</span>` : '') +
+    (tiny ? `<span class="warn" title="Outlined in orange. Move or resize the frame so its edges land on pattern lines.">⚠ ${tiny} tiny shape${tiny > 1 ? 's' : ''}</span>` : '');
 }
 
-$('btnDrawBox').onclick = () => { textMode = textMode === 'draw' ? null : 'draw'; textSel = null; render(); };
+$('btnDrawBox').onclick = () => { textMode = textMode === 'box' ? null : 'box'; textSel = null; render(); };
+$('btnDrawLogo').onclick = () => { textMode = textMode === 'box2' ? null : 'box2'; textSel = null; render(); };
+$('txtBrandWarn').onclick = e => { if (e.target.closest('[data-fixbrand]')) fixBrandColors(); };
 $('txtShapeText').oninput = e => textSel && setText(textSel.id, { text: e.target.value });
+$('txtShapeHeadlines').onchange = e => { if (textSel && e.target.value !== '') { setText(textSel.id, { text: BRAND_HEADLINES[+e.target.value] }); e.target.value = ''; } };
 $('txtShapeAlign').onclick = e => { const b = e.target.closest('button'); if (b && textSel) setText(textSel.id, { align: b.dataset.v }); };
 $('txtShapeColor').onclick = e => { const b = e.target.closest('button'); if (b && textSel) setText(textSel.id, { color: b.dataset.v }); };
 $('txtShapeSize').oninput = e => textSel && setText(textSel.id, { size: +e.target.value });
@@ -1531,12 +1680,16 @@ $('txtRecolorSw').onclick = e => {
 };
 $('btnTxtRemove').onclick = () => { if (!textSel) return; setState({ texts: S.texts.filter(t => t.shape !== textSel.id) }); textSel = null; render(); };
 $('btnTxtDone').onclick = () => { textSel = null; render(); };
-$('boxFill').onclick = e => { const b = e.target.closest('button'); if (b) { setBox({ fill: b.dataset.v }); } };
-$('boxOutline').onchange = e => setBox({ outline: e.target.checked });
-$('boxAlign').onclick = e => { const b = e.target.closest('button'); if (b) setBox({ align: b.dataset.v }); };
-$('boxSize').oninput = e => setBox({ size: +e.target.value });
-$('boxSizeNum').onchange = e => setBox({ size: clamp(Math.round(+e.target.value || 40), 4, maxTextSize()) });
-$('btnBoxDelete').onclick = () => { textSel = null; setState({ box: null }); flash('Text box deleted. Undo brings it back.'); };
+$('boxFill').onclick = e => { const b = e.target.closest('button'); if (b) setFrame({ fill: b.dataset.v }); };
+$('boxOutline').onchange = e => setFrame({ outline: e.target.checked });
+$('boxAlign').onclick = e => { const b = e.target.closest('button'); if (b) setFrame({ align: b.dataset.v }); };
+$('boxSize').oninput = e => setFrame({ size: +e.target.value });
+$('boxSizeNum').onchange = e => setFrame({ size: clamp(Math.round(+e.target.value || 40), 4, maxTextSize()) });
+$('logoBrand').onclick = e => { const b = e.target.closest('button'); if (b) setLogo(b.dataset.v ? { brand: b.dataset.v } : null); };
+$('logoLockup').onclick = e => { const b = e.target.closest('button'); if (b) setLogo({ lockup: b.dataset.v }); };
+$('logoWidth').oninput = e => setLogo({ width: +e.target.value });
+$('logoWidthNum').onchange = e => setLogo({ width: clamp(Math.round(+e.target.value || defaultLogoWidth()), 4, maxLogoWidth()) });
+$('btnBoxDelete').onclick = () => { const w = curFrame(); if (!w) return; textSel = null; setState({ [w]: null }); flash((w === 'box' ? 'Text' : 'Logo') + ' frame deleted. Undo brings it back.'); };
 $('btnBoxDone').onclick = () => { textSel = null; render(); };
 TX.ready.then(() => render());
 
@@ -1632,7 +1785,7 @@ stage.addEventListener('pointerdown', e => {
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) {
-    if (pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2 || (activeTab === 3 && textMode !== 'draw')) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
+    if (pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2 || (activeTab === 3 && !textMode)) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
     return;
   }
   if (drag.photo) { photoPointerMove(e); return; }
@@ -1767,10 +1920,10 @@ const SHORTCUTS = [
   ]],
   ['Text tab', [
     ['Click', 'Put a headline in a shape'],
-    [kb('B'), 'Draw the text box'],
-    ['Drag box / handles', 'Move / resize the text box'],
-    [kb('Alt') + ' + drag', 'Place the box without snapping'],
-    [kb('⌫'), 'Delete the selected text box'],
+    [kb('B') + ' / ' + kb('L'), 'Draw the text / logo frame'],
+    ['Drag frame / handles', 'Move / resize a frame'],
+    [kb('Alt') + ' + drag', 'Place a frame without snapping'],
+    [kb('⌫'), 'Delete the selected frame'],
   ]],
   ['Pattern tab', [
     [kb('1') + '–' + kb('7'), 'Choose pattern 01–07'],
@@ -1848,6 +2001,7 @@ document.addEventListener('keydown', e => {
   if (activeTab === 3) {
     if ((e.key === 'Backspace' || e.key === 'Delete') && textSel && textSel.kind === 'box') { e.preventDefault(); $('btnBoxDelete').click(); return; }
     if (e.key.toLowerCase() === 'b' && !e.altKey) { e.preventDefault(); $('btnDrawBox').click(); return; }
+    if (e.key.toLowerCase() === 'l' && !e.altKey) { e.preventDefault(); $('btnDrawLogo').click(); return; }
     return;
   }
   if (activeTab === 2) {
@@ -1900,6 +2054,7 @@ function writeHash() {
   }
   if (S.texts.length) q += `&tx=${b64e(S.texts)}`;
   if (S.box) q += `&bx=${b64e(S.box)}`;
+  if (S.box2) q += `&bx2=${b64e(S.box2)}`;
   history.replaceState(null, '', '#' + q);
 }
 function readHash() {
@@ -1916,7 +2071,8 @@ function readHash() {
     else if (k === 'col') o.colors = decMap(v);
     else if (k === 'man') o.manual = decMap(v);
     else if (k === 'tx') { const t = b64d(v); if (Array.isArray(t)) o.texts = t; }
-    else if (k === 'bx') { const b = b64d(v); if (b && isFinite(b.x)) o.box = b; }
+    else if (k === 'bx') { const b = b64d(v); if (b && isFinite(b.x)) o.box = { logo: null, ...b }; }
+    else if (k === 'bx2') { const b = b64d(v); if (b && isFinite(b.x)) o.box2 = b; }
   }
   if (o.n && !PATTERNS[o.n - 1]) delete o.n;
   if ('gap' in o) o.gap = Math.round(o.gap);
@@ -1950,8 +2106,10 @@ window.PatternStudio = {
   setFocus: (id, ...pts) => { const p = photoById(id); const a = PH.frame({ ...p, focus: pts }, last.res.segments); updatePhoto(id, { focus: pts, ...(a || {}) }); },
   setPhotoZoom: (id, z) => setPhotoZoom(id, z),
   setText: (shape, patch) => setText(shape, patch),
-  setBox: b => setState({ box: b ? { ...(S.box || newBox([b.x, b.y, b.x + b.w, b.y + b.h])), ...b } : null }),
-  textInfo: () => { const l = last.text || { shapes: [], box: null }; return { shapes: l.shapes.map(s => ({ shape: s.t.shape, ok: s.okBg, S: s.fit && s.fit.S, lines: s.fit && s.fit.st.lines.map(x => x.s) })), box: l.box && l.box.fit && { S: l.box.fit.S, scaled: l.box.fit.scaled } }; },
+  setBox: b => setState({ box: b ? { ...(S.box || newFrame('box', [b.x, b.y, b.x + b.w, b.y + b.h])), ...b } : null }),
+  setBox2: b => setState({ box2: b ? { ...(S.box2 || newFrame('box2', [b.x, b.y, b.x + b.w, b.y + b.h])), ...b } : null }),
+  brandCheck: () => ({ brands: logoBrands(), expected: expectedBlue(), mismatches: brandMismatches(last.text || { shapes: [], box: null }) }),
+  textInfo: () => { const l = last.text || { shapes: [], box: null }; return { shapes: l.shapes.map(s => ({ shape: s.t.shape, ok: s.okBg, S: s.fit && s.fit.S, lines: s.fit && s.fit.st.lines.map(x => x.s) })), box: l.box && l.box.fit && { S: l.box.fit.S, scaled: l.box.fit.scaled, logo: l.box.fit.logo }, box2: l.box2 && l.box2.logo }; },
   canHoldText: id => { const sg = shapeSeg(last.res, id); return !!sg && canHoldText(sg); },
   textReady: () => TX.ready.then(() => true),
   deletePhoto, adjacency: id => [...(colorAdj(last.res).get(id) || [])],

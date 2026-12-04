@@ -186,9 +186,13 @@
       <div class="pane" id="pane-text" role="tabpanel" aria-labelledby="tab-text" hidden>
         <section class="group" id="txtIntro">
           <h2>Add text</h2>
-          <p class="hint top">Click a shape to put a headline in it, or draw a text box for a label, headline, lead and body text.</p>
-          <button type="button" id="btnDrawBox" class="wide">Draw text box</button>
-          <p class="hint" id="drawBoxHint">Drag on the canvas. Edges snap to pattern lines (hold Alt to place freely). One text box per design; it cuts the pattern like any shape.</p>
+          <p class="hint top">Click a shape to put a headline in it, or draw a text frame for a label, headline, lead, body text and logo. A second frame can hold just a logo.</p>
+          <div class="btns">
+            <button type="button" id="btnDrawBox">Draw text frame</button>
+            <button type="button" id="btnDrawLogo">Draw logo frame</button>
+          </div>
+          <p class="hint" id="drawBoxHint">Drag on the canvas. Edges snap to pattern lines (hold Alt to place freely). Frames cut the pattern like any shape; watch for tiny shapes outlined in orange.</p>
+          <div id="txtBrandWarn"></div>
         </section>
 
         <section class="group" id="txtShapeGroup" hidden>
@@ -198,7 +202,8 @@
             <div class="swatches narrow" id="txtRecolorSw"></div>
           </div>
           <div id="txtShapeEdit">
-            <textarea id="txtShapeText" rows="3" placeholder="Type a headline" spellcheck="true"></textarea>
+            <select class="headlines" id="txtShapeHeadlines" aria-label="Brand headlines"></select>
+            <textarea id="txtShapeText" rows="3" placeholder="Type a headline or pick a brand headline" spellcheck="true"></textarea>
             <h3 class="sub">Alignment</h3>
             <div class="chips" id="txtShapeAlign" role="radiogroup" aria-label="Alignment">
               <button type="button" role="radio" data-v="left">Left</button>
@@ -220,10 +225,11 @@
         </section>
 
         <section class="group" id="txtBoxGroup" hidden>
-          <h2>Text box</h2>
+          <h2 id="txtBoxTitle">Text frame</h2>
           <h3 class="sub" style="margin-top:0">Fill</h3>
           <div class="swatches narrow" id="boxFill"></div>
-          <label class="check" id="boxOutlineWrap"><input type="checkbox" id="boxOutline"> Outline (Gray 200)</label>
+          <label class="check" id="boxOutlineWrap"><input type="checkbox" id="boxOutline"> Outline (Gray 200, inside)</label>
+          <div id="boxTextOnly">
           <h3 class="sub">Alignment</h3>
           <div class="chips" id="boxAlign" role="radiogroup" aria-label="Text alignment">
             <button type="button" role="radio" data-v="tl">Top left</button>
@@ -238,8 +244,21 @@
           </div>
           <p class="hint" id="boxFit"></p>
           <div id="boxFields"></div>
+          </div>
+          <h3 class="sub">Logo</h3>
+          <div class="chips" id="logoBrand" role="radiogroup" aria-label="Logo"></div>
+          <div id="logoOpts">
+            <div class="chips" id="logoLockup" role="radiogroup" aria-label="Logo layout" style="margin-top:8px"></div>
+            <h3 class="sub">Logo width</h3>
+            <div class="slider-row">
+              <input type="range" id="logoWidth" min="10" max="2000" step="1" aria-label="Logo width">
+              <input type="number" id="logoWidthNum" min="4" max="20000" step="1" aria-label="Logo width in points">
+              <span class="unit">pt</span>
+            </div>
+            <p class="hint" id="logoFit"></p>
+          </div>
           <div class="btns" style="margin-top:12px">
-            <button type="button" id="btnBoxDelete" class="danger">Delete text box</button>
+            <button type="button" id="btnBoxDelete" class="danger">Delete text frame</button>
             <button type="button" id="btnBoxDone">Done</button>
           </div>
         </section>

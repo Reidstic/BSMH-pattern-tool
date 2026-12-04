@@ -65,16 +65,26 @@ Text follows the guidelines' type hierarchy (§3.3) and text accessibility page 
 - Accessibility: white shapes take BS Blue or MH Blue; 100-tint shapes take white. Shapes in 200 or 300 tints can't hold text; the panel offers to switch the shape to an allowed 100 tint (as a hand pick, so Randomize leaves it).
 - Shapes holding a photo can't hold text.
 
-**Text box (one per design)**
-- Draw it on the canvas; edges snap to pattern lines, vertices and the margin (Alt places freely). Move it or resize it by its handles.
-- It's added before the divide step, so it cuts the pattern and gets the same gap and rounded corners as every shape.
-- Fill: white (default) or a 100 tint allowed by the color style. White boxes can have a Gray 200 outline.
-- Label, headline, lead and body, each optional. One text size sets the headline; the others keep fixed ratios (label 0.22, lead 0.4, body 0.2) and fixed spacing, and padding scales with the text. Text shrinks to fit the box.
+**Brand headlines:** the ten headlines from the guidelines are in a picker above the headline fields (in shapes and in the text frame); you can still type anything.
+
+**Text frame (one per design)**
+- Draw it on the canvas; edges snap to pattern lines, vertices, the margin and the other frame (Alt places freely). Move it or resize it by its handles.
+- It's added before the divide step, so it cuts the pattern and gets the same gap and rounded corners as every shape. Where a shape wraps around a frame corner, that inside corner is rounded concentric with the frame's corner (radius = half the gap + the gap).
+- Tiny edge pieces are outlined in orange on the Text tab too, so you can see them while placing a frame.
+- Fill: white (default) or a 100 tint allowed by the color style. White frames can have a Gray 200 outline, stroked inside the edge.
+- Label, headline, lead and body, each optional. One text size sets the headline; the others keep fixed ratios (label 0.22, lead 0.4, body 0.2) and fixed spacing, and padding scales with the text. Text shrinks to fit the frame.
 - Alignment: top left, middle left, or centred.
 - Colors on white: label Black/Green/Cyan, headline BS/MH Blue, lead Black/Cyan, body Black/Gray 100. On a 100-tint fill everything is white.
 - Leading and tracking are fixed at the middle of the guideline ranges: label 100%/+40, headline 90%/−5, lead 105%/−5, body 140%/+5.
+- Optional logo (BSMH, Bon Secours or Mercy Health; horizontal, stacked or symbol; width in pt). Top left: the logo sits at the bottom left of the frame. Middle left / centred: it sits under the text with extra room, left aligned or centred. Full-color logo on white, white logo on a color fill.
 
-Text and the box are saved in the page link.
+**Logo frame (optional, one per design):** a second frame with just a logo, always centred. Same fill and outline options. Frames can touch but not overlap.
+
+**Logo and headline color:** MH Blue goes only with the Mercy Health logo; BS Blue with BSMH and Bon Secours. Picking a logo sets the text frame's headline blue to match, and a warning (with "Match all") flags any headline using the other blue, or logos from two different brands.
+
+Logo artwork comes from the brand Figma file ("Brandmark" frame) and lives in js/logos.js.
+
+Text and both frames are saved in the page link.
 
 ## Export
 
@@ -147,6 +157,7 @@ js/export.js        SVG / PNG / CMYK PDF export
 js/photos.js        photo storage, placement, checks and export crops
 js/srgb.js          sRGB ICC profile (public domain) for photos in the PDF
 js/text.js          type styles, measuring, wrapping, fitting and outlines
+js/logos.js         BSMH / BS / MH logo paths (horizontal, stacked, symbol)
 js/fontdata.js      generated BSMH Sans outlines, advances and kerning (tools/build_fonts.py)
 js/version.js       current version
 fonts/              BSMH Sans webfonts (client-licensed)

@@ -254,3 +254,6 @@ button.wide.active { background: var(--blue); border-color: var(--blue); color: 
 .stage.drawing-box { cursor: crosshair; }
 .stage.drawing-box path { cursor: crosshair !important; }
 .swatches button.named { color: #fff; font: inherit; font-size: 12px; font-weight: 700; }
+select.headlines { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+.linkbtn { font: inherit; font-weight: 700; color: var(--blue); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+#txtBrandWarn .warn-box { margin-top: 10px; }
