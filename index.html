@@ -138,8 +138,48 @@
           </div>
         </section>
       </div>
-      <div class="pane soon" id="pane-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
-        <h2>Photo</h2><p>Coming soon: place photography inside shapes.</p>
+      <div class="pane" id="pane-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
+        <section class="group" id="photoAddGroup">
+          <h2>Add a photo</h2>
+          <p class="hint top" id="photoSelHint"></p>
+          <button id="btnAddPhoto" type="button" class="wide primary">Add photo…</button>
+          <input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" hidden>
+          <p class="hint">Or drop an image file onto a shape. JPG, PNG or WebP.</p>
+        </section>
+
+        <section class="group" id="photoEditGroup" hidden>
+          <h2>Selected photo</h2>
+          <div class="photo-head">
+            <img id="photoThumb" alt="">
+            <div><b id="photoName"></b><span id="photoMeta"></span></div>
+          </div>
+          <h3 class="sub" style="margin-top:0">Zoom</h3>
+          <div class="slider-row">
+            <input type="range" id="photoZoom" min="100" max="400" step="1" aria-label="Zoom">
+            <input type="number" id="photoZoomNum" min="100" max="400" step="1" aria-label="Zoom in percent">
+            <span class="unit">%</span>
+          </div>
+          <p class="hint">Drag the photo to move it. Scroll over it to zoom. It always fills its shapes.</p>
+          <h3 class="sub">Focus point</h3>
+          <div class="btns">
+            <button type="button" id="btnFocus">Set focus point</button>
+            <button type="button" id="btnFocusClear">Clear</button>
+          </div>
+          <p class="hint" id="focusHint">Click the most important part of the photo, like a face. The photo is framed around it, and you're warned if a gap or edge gets too close.</p>
+          <ul class="photo-warn" id="photoWarn"></ul>
+          <div class="btns" style="margin-top:12px">
+            <button type="button" id="btnPhotoShapes">Change shapes</button>
+            <button type="button" id="btnPhotoReplace">Replace image…</button>
+            <button type="button" id="btnPhotoDelete" class="danger">Delete photo</button>
+            <button type="button" id="btnPhotoDone">Done</button>
+          </div>
+        </section>
+
+        <section class="group" id="photoListGroup">
+          <h2>Photos in this design</h2>
+          <ul class="photo-list" id="photoList"></ul>
+          <label class="check"><input type="checkbox" id="showPhotoWarn" checked> Outline photos that need a look</label>
+        </section>
       </div>
       <div class="pane soon" id="pane-text" role="tabpanel" aria-labelledby="tab-text" hidden>
         <h2>Text</h2><p>Coming soon: text zones and headlines in BSMH Sans Headline ExtraBold.</p>
@@ -165,6 +205,7 @@
 
 
         <section class="group">
+          <p class="hint warn" id="exportWarn" hidden style="margin:0 0 10px"></p>
           <button id="btnExport" type="button" class="wide primary">Download</button>
           <p class="hint" id="exportName"></p>
         </section>

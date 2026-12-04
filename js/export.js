@@ -1,15 +1,23 @@
 // Export: SVG (vector, screen colours), PNG (1x/2x) and a print PDF
 // (vector, brand CMYK values, sized from the zone's pixel size and a ppi).
 
+import { SRGB_ICC_B64 } from './srgb.js';
+
 // shapes: [{ d, hex, cmyk }], bg: { hex, cmyk }
-export function toSVG({ W, H, bg, shapes, title = 'BSMH pattern' }) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
+// photos: [{ x, y, w, h, dataURL, jpeg, pw, ph, clip: [d...], canvas }] (see photos.js)
+export function toSVG({ W, H, bg, shapes, photos = [], title = 'BSMH pattern' }) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
     `<title>${title}</title>` +
+    (photos.length ? '<defs>' + photos.map((p, i) => `<clipPath id="photo${i}">${p.clip.map(d => `<path d="${d}"/>`).join('')}</clipPath>`).join('') + '</defs>' : '') +
     `<rect width="${W}" height="${H}" fill="${bg.hex}"/>` +
-    shapes.map(s => `<path d="${s.d}" fill="${s.hex}"/>`).join('') + '</svg>';
+    shapes.map(s => `<path d="${s.d}" fill="${s.hex}"/>`).join('') +
+    photos.map((p, i) => `<image clip-path="url(#photo${i})" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" preserveAspectRatio="none" href="${p.dataURL}" xlink:href="${p.dataURL}"/>`).join('') +
+    '</svg>';
 }
 
-export function toPNG(svg, W, H, scale = 1) {
+// The pattern is drawn from SVG; photos are drawn straight onto the canvas,
+// clipped to their shapes (more reliable across browsers than images in SVG).
+export function toPNG(svg, W, H, scale = 1, photos = []) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
@@ -19,6 +27,16 @@ export function toPNG(svg, W, H, scale = 1) {
       const ctx = c.getContext('2d');
       ctx.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
+      for (const p of photos) {
+        ctx.save();
+        ctx.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
+        const clip = new Path2D();
+        for (const d of p.clip) clip.addPath(new Path2D(d));
+        ctx.clip(clip);
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(p.canvas, p.x, p.y, p.w, p.h);
+        ctx.restore();
+      }
       c.toBlob(b => (b ? resolve(b) : reject(new Error('PNG export failed'))), 'image/png');
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not draw the pattern')); };
@@ -58,7 +76,7 @@ function pathToPdf(d, f) {
   return out;
 }
 
-export function toPDF({ W, H, bg, shapes, ppi = 300, title = 'BSMH pattern' }) {
+export function toPDF({ W, H, bg, shapes, photos = [], ppi = 300, title = 'BSMH pattern' }) {
   const s = 72 / ppi, Wpt = W * s, Hpt = H * s;
   const f = v => (Math.round(v * 1000) / 1000).toString();
   const k = c => c.map(v => f(v / 100)).join(' ') + ' k\n';
@@ -72,6 +90,12 @@ export function toPDF({ W, H, bg, shapes, ppi = 300, title = 'BSMH pattern' }) {
     for (const sh of list) content += pathToPdf(sh.d, f);
     content += 'f\n';
   }
+  // photos: clip to their shapes, then draw (image space is flipped: our
+  // coordinates run downwards)
+  photos.forEach((p, i) => {
+    content += 'q\n' + p.clip.map(d => pathToPdf(d, f)).join('') + 'W n\n';
+    content += `${f(p.w)} 0 0 ${f(-p.h)} ${f(p.x)} ${f(p.y + p.h)} cm\n/Im${i} Do\nQ\n`;
+  });
   content += 'Q\n';
   const esc = t => t.replace(/[\\()]/g, m => '\\' + m);
   // Marked as a CMYK document two ways, so design and print apps (Illustrator,
@@ -82,11 +106,19 @@ export function toPDF({ W, H, bg, shapes, ppi = 300, title = 'BSMH pattern' }) {
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R /OutputIntents [6 0 R] >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(Wpt)} ${f(Hpt)}] /TrimBox [0 0 ${f(Wpt)} ${f(Hpt)}] /BleedBox [0 0 ${f(Wpt)} ${f(Hpt)}] /Contents 4 0 R /Resources << >> /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >> >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(Wpt)} ${f(Hpt)}] /TrimBox [0 0 ${f(Wpt)} ${f(Hpt)}] /BleedBox [0 0 ${f(Wpt)} ${f(Hpt)}] /Contents 4 0 R /Resources << ${photos.length ? '/XObject << ' + photos.map((p, i) => `/Im${i} ${8 + i} 0 R`).join(' ') + ' >>' : ''} >> /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >> >>`,
     `<< /Length ${new TextEncoder().encode(content).length} >>\nstream\n${content}endstream`,
     `<< /Title (${esc(title)}) /Creator (BSMH Pattern Studio) /Producer (BSMH Pattern Studio) /Trapped /False >>`,
     '<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (CGATS TR 001) /OutputCondition (SWOP, US web coated) /RegistryName (http://www.color.org) /Info (U.S. Web Coated SWOP v2 compatible) >>',
   ];
+  if (photos.length) {
+    // photos stay RGB with an sRGB profile; the printer converts them to CMYK
+    const icc = Uint8Array.from(atob(SRGB_ICC_B64), c => c.charCodeAt(0));
+    objs.push([`<< /N 3 /Alternate /DeviceRGB /Length ${icc.length} >>\nstream\n`, icc, '\nendstream']);   // object 7
+    for (const p of photos) {
+      objs.push([`<< /Type /XObject /Subtype /Image /Width ${p.pw} /Height ${p.ph} /ColorSpace [/ICCBased 7 0 R] /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>\nstream\n`, p.jpeg, '\nendstream']);
+    }
+  }
   const enc = new TextEncoder();
   const parts = [enc.encode('%PDF-1.4\n%'), new Uint8Array([0xE2, 0xE3, 0xCF, 0xD3]), enc.encode('\n')];
   let bytes = parts.reduce((a, p) => a + p.length, 0);

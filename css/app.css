@@ -200,3 +200,28 @@ button.wide.primary:hover { background: #00287f; border-color: #00287f; }
 .stage.coloring { cursor: pointer; }
 .unit-chips { margin-bottom: 4px; }
 .unit-chips + .hint { margin: 0 0 10px; }
+
+/* ---- photo tab ---- */
+.hint.top { margin: 0 0 10px; }
+h3.sub { font-size: 12px; font-weight: 700; margin: 16px 0 8px; }
+.photo-head { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+.photo-head img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--gray300); flex: none; }
+.photo-head b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+.photo-head span { display: block; font-size: 12px; color: var(--gray100); margin-top: 2px; }
+.photo-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.photo-list:empty::before { content: 'No photos yet.'; color: var(--gray100); font-size: 12px; }
+.photo-list button { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; font: inherit; font-size: 12px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+.photo-list button:hover { border-color: var(--blue200); background: var(--blue300); }
+.photo-list button[aria-current="true"] { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue) inset; }
+.photo-list img { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; background: var(--gray300); flex: none; }
+.photo-list .nm { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
+.photo-list .st { display: block; color: var(--gray100); }
+.photo-list .st.warn { color: #9A4A00; }
+.photo-warn { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.photo-warn li { font-size: 12px; line-height: 1.35; color: #8A3D00; background: var(--orange300); box-shadow: 0 0 0 1px var(--orange200) inset; border-radius: 4px; padding: 6px 8px; }
+.photo-warn li.info { color: var(--ink); background: var(--blue300); box-shadow: 0 0 0 1px var(--blue200) inset; }
+.btns button.danger { color: #A3141C; }
+.btns button.danger:hover { border-color: #ECA3A7; background: #F8DFE0; }
+.stage.photo-pan { cursor: move; }
+.stage.photo-focus { cursor: crosshair; }
+.stage.drop-target::after { content: 'Drop to add the photo'; position: absolute; inset: 12px; border: 2px dashed var(--blue); border-radius: 10px; display: grid; place-items: center; font-weight: 700; color: var(--blue); background: rgba(217,225,241,.55); pointer-events: none; }

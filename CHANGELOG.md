@@ -17,6 +17,31 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.3.0] – 2026-12-04
+
+### Added
+- **Photo tab.** Select one shape, or several touching shapes, and add a photo
+  (button or drop a file onto a shape). The photo fills its shapes completely,
+  clipped to the finished rounded shapes.
+- Drag to move a photo and scroll or use the slider to zoom (100–400%); it can
+  never leave a gap in its shapes. Photos follow the pattern when it moves.
+- Focus point: click the important part of the photo. The photo is framed
+  around it, with warnings when it falls in a gap, outside the shapes, or near
+  a shape edge.
+- Resolution warnings (enlarged past 100% in pixel zones; under 150 ppi in
+  inch zones), shown in the panel, status bar, photo list and Export tab, with
+  an "Outline photos that need a look" switch.
+- Change shapes, Replace image, Delete photo (undoable), and a list of photos
+  in the design.
+- Photos are stored in this browser (IndexedDB); the photo list survives a
+  reload. Switching pattern leaves photos unplaced in the list.
+- Exports include photos: PNG and SVG cropped to the shapes; print PDF with the
+  photo in RGB plus an sRGB profile, up to 300 ppi.
+
+### Changed
+- Shapes holding a photo are left out of the color rules, the tint mix and
+  Randomize; they keep a hidden color that returns if the photo is deleted.
+
 ## [0.2.4] – 2026-12-04
 
 ### Changed

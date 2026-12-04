@@ -3,6 +3,7 @@ import { VERSION } from './version.js';
 import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimits, signedArea } from './geometry.js';
 import * as COL from './color.js';
 import { toSVG, toPNG, toPDF, download } from './export.js';
+import * as PH from './photos.js';
 
 // Pattern size 100% = the size the tool starts each pattern at in an
 // HD (1920 x 1080) zone: centred, with lines on the top and bottom edges.
@@ -54,9 +55,12 @@ const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 's
 // family, acc = accent for monochrome, colors = auto colours by shape id,
 // manual = colours picked by hand (kept when randomizing).
 const DEFAULTS = { unit: 'px', n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1,
-  cs: 'gray', fam: 'B', acc: 'Y', seed: 1, colors: {}, manual: {} };
+  cs: 'gray', fam: 'B', acc: 'Y', seed: 1, colors: {}, manual: {}, photos: [] };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
+// Photos are kept in this browser (too big for the link). A photo placed on a
+// different pattern than the one in the link waits, unplaced, in the list.
+S.photos = PH.loadMeta().map(p => (p.n === S.n ? p : { ...p, shapes: [] }));
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), view = $('view');
@@ -85,6 +89,7 @@ function selectTab(i) {
   if (!t) return;
   activeTab = i;
   if (i !== 0) exitPick();
+  if (i !== 2) { photoMode = null; }
   requestAnimationFrame(render);
   TABS.forEach(x => {
     const on = x === t;
@@ -299,8 +304,14 @@ function render() {
     }
   }
   const colorOf = ensureColors(res);
+  const placed = photoPlacements(res);
+  last.photos = placed;
+  const owner = photoOwners(placed);
   html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" fill="${COL.backgroundOf(S.cs).hex}" stroke="#d6d7d7" stroke-width="${px}"/>`;
-  html += '<g>' + res.segments.map(s => `<path data-sid="${s.shapeId}" d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
+  html += '<g>' + res.segments.map(s => owner.has(s.shapeId)
+    ? `<path data-sid="${s.shapeId}" data-photo="${owner.get(s.shapeId)}" d="${s.d}" fill="none" pointer-events="all"/>`
+    : `<path data-sid="${s.shapeId}" d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
+  html += photoLayer(placed);
   // warnings and selection drawn on top (editor only, never exported)
   const tiny = activeTab === 0 ? res.segments.filter(s => s.tiny) : [];
   if (tiny.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + tiny.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
@@ -318,13 +329,17 @@ function render() {
     html += `<g fill="rgba(0,51,160,.18)" stroke="#0033A0" stroke-width="${2.5 * px}" pointer-events="none">` +
       sel.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
   }
+  if (activeTab === 2) html += photoOverlay(placed, px);
   html += `<g id="hoverLayer" fill="rgba(0,51,160,.12)" stroke="#93A9D7" stroke-width="${2 * px}" pointer-events="none"></g>`;
   view.innerHTML = html;
   hoverId = null; drawHover(lastHover);
   stage.classList.toggle('picking', !!pick);
   stage.classList.toggle('coloring', activeTab === 1 && S.cs !== 'gray');
+  stage.classList.toggle('photoing', activeTab === 2);
+  stage.classList.toggle('photo-focus', activeTab === 2 && photoMode === 'focus');
   status(res);
   syncColorPanel();
+  syncPhotoPanel();
   if (activeTab === 4) syncExport();
   gapHint();
   banner();
@@ -342,6 +357,7 @@ function status(res) {
   const e = edgeState();
   const chip = (k, label) => `<span class="edge${e[k] ? ' on' : ''}" title="${label} edge ${e[k] ? 'lines up with the pattern' : 'cuts through shapes'}">${k}</span>`;
   if (activeTab === 1) { colorStatus(res); return; }
+  if (activeTab === 2) { photoStatus(); return; }
   $('status').innerHTML =
     `<span><b>${res.segments.length}</b> shapes</span>` +
     (res.tiny ? `<span class="warn" title="Outlined in orange on the preview. Try moving or resizing the pattern so the edges land on lines.">⚠ ${res.tiny} tiny shape${res.tiny > 1 ? 's' : ''} at the edges</span>` : '') +
@@ -365,6 +381,21 @@ function gapHint() {
 
 function banner() {
   const b = $('banner');
+  if (activeTab === 2 && photoMode === 'focus') {
+    b.className = 'banner info'; b.hidden = false;
+    b.innerHTML = `<span><b>Focus point:</b> click the most important part of the photo, like a face.</span><button id="pkX">Cancel</button>`;
+    $('pkX').onclick = () => { photoMode = null; render(); };
+    return;
+  }
+  if (activeTab === 2 && photoMode === 'shapes') {
+    b.className = 'banner info'; b.hidden = false;
+    const n = photoSel.length;
+    b.innerHTML = `<span><b>Shapes for this photo:</b> click shapes to add or remove them. They must touch each other (${n} selected).</span>` +
+      `<button class="primary" id="pkA" ${n ? '' : 'disabled'}>Apply</button><button id="pkX">Cancel</button>`;
+    $('pkA').onclick = () => applyPhotoShapes();
+    $('pkX').onclick = () => { photoMode = null; photoSel = []; render(); };
+    return;
+  }
   if (pick && pick.mode === 'center') {
     b.className = 'banner info'; b.hidden = false;
     b.innerHTML = `<span><b>Center on shape:</b> click the shape the crop should centre on.</span><button id="pkX">Cancel</button>`;
@@ -396,7 +427,10 @@ function setState(patch, { hash = true, record = true } = {}) {
   // panning, resizing, rotating or changing the zone removes any stretch
   if (!('sx' in patch) && CLEARS_STRETCH.some(k => k in patch && patch[k] !== S[k])) { patch = { ...patch, sx: 1, sy: 1 }; }
   if ('n' in patch && patch.n !== S.n && !('colors' in patch)) patch = { ...patch, colors: {}, manual: {} };
+  // shape ids belong to a pattern: switching pattern unplaces the photos
+  if ('n' in patch && patch.n !== S.n && !('photos' in patch)) patch = { ...patch, photos: S.photos.map(p => ({ ...p, n: patch.n, shapes: [] })) };
   Object.assign(S, patch);
+  if ('photos' in patch && record) PH.saveMeta(S.photos);
   syncControls();
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(render);
@@ -407,7 +441,7 @@ function setState(patch, { hash = true, record = true } = {}) {
 // ---------------- undo / redo ----------------
 // Every change is recorded. Quick runs of changes (a slider drag, scrolling,
 // one button that moves and resizes) are grouped into a single step.
-const HIST_KEYS = ['unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
+const HIST_KEYS = ['photos', 'unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'seed', 'colors', 'manual'];
 const snap = () => JSON.parse(JSON.stringify(Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]))));
 const sameSnap = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hist = { list: [], i: -1 };
@@ -641,9 +675,17 @@ function drawHover(id) {
   const layer = document.getElementById('hoverLayer');
   if (!layer || id === hoverId) return;
   hoverId = id;
-  const picking = pick || (activeTab === 1 && S.cs !== 'gray');
+  const picking = pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2;
+  const own = last.photos ? photoOwners(last.photos) : new Map();
+  let ids = id ? [id] : [];
+  if (activeTab === 1 && own.has(id)) ids = [];                       // photo shapes have no colour to pick
+  if (activeTab === 2 && own.has(id) && photoMode !== 'shapes') {    // hovering a photo outlines all of it
+    const pid = own.get(id);
+    ids = pid === activePhoto ? [] : [...own].filter(([, v]) => v === pid).map(([k]) => k);
+  }
+  const skip = pick ? pick.ids : activeTab === 1 ? colorSel : photoSel;
   // outline the finished (offset + rounded) shape, every visible piece of it
-  const segs = picking && id && !(pick ? pick.ids : colorSel).includes(id) ? last.res.segments.filter(s => s.shapeId === id) : [];
+  const segs = picking ? last.res.segments.filter(s => ids.includes(s.shapeId) && !skip.includes(s.shapeId)) : [];
   layer.innerHTML = segs.map(s => `<path d="${s.d}"/>`).join('');
 }
 
@@ -710,6 +752,20 @@ function colorAdj(res) {
   return c.adj;
 }
 const colorOpts = () => ({ style: S.cs, fam: S.fam, acc: S.acc });
+// The shapes the colour rules look at: every shape except those holding a
+// photo (they keep a colour underneath, used again if the photo is removed).
+function ruleData(res) {
+  const c = colorItems(res);
+  const own = new Set(S.photos.flatMap(p => (PH.FILES.has(p.fid) ? p.shapes : [])));
+  const key = [...own].sort().join(',');
+  if (!c.rule || c.ruleKey !== key) {
+    const full = colorAdj(res);
+    const items = c.items.filter(it => !own.has(it.id));
+    const adj = new Map(items.map(it => [it.id, new Set([...(full.get(it.id) || [])].filter(x => !own.has(x)))]));
+    c.rule = { items, adj }; c.ruleKey = key;
+  }
+  return c.rule;
+}
 
 // Make sure every visible shape has a colour; returns id -> colour key.
 function ensureColors(res) {
@@ -732,7 +788,7 @@ function ensureColors(res) {
 
 function colorConflicts() {
   if (!last || S.cs === 'gray') return { ids: new Set(), tint: 0, same: 0 };
-  const { items } = colorItems(last.res), adj = colorAdj(last.res);
+  const { items, adj } = ruleData(last.res);
   const cols = Object.fromEntries(items.map(it => [it.id, effColor(it.id)]));
   const cf = COL.conflicts(items, adj, cols, S.cs);
   return { ids: new Set([...cf.tint, ...cf.same, ...cf.repeat]), tint: cf.tint.size, same: cf.same.size, repeat: cf.repeat.size };
@@ -740,11 +796,14 @@ function colorConflicts() {
 
 function randomizeColors() {
   if (S.cs === 'gray') return;
-  const { items } = colorItems(last.res), adj = colorAdj(last.res);
+  const { items, adj } = ruleData(last.res);
   const seed = (Math.random() * 2 ** 31) >>> 0;
   const colors = COL.randomize(items, adj, { ...colorOpts(), seed, locked: S.manual });
   for (const id of Object.keys(S.manual)) delete colors[id];
-  setState({ seed, colors: { ...colors } });
+  // shapes holding a photo keep the colour they have underneath
+  const keep = {};
+  for (const id of new Set(S.photos.flatMap(p => p.shapes))) if (S.colors[id]) keep[id] = S.colors[id];
+  setState({ seed, colors: { ...keep, ...colors } });
 }
 
 function setStyle(cs) {
@@ -840,13 +899,14 @@ function syncColorPanel() {
 }
 
 function colorStatus(res) {
-  const { items } = colorItems(res);
+  const { items } = ruleData(res);
+  const nPhoto = colorItems(res).items.length - items.length;
   const cf = colorConflicts();
   const n = items.length || 1, cnt = { 1: 0, 2: 0, 3: 0 };
   if (S.cs !== 'gray') for (const it of items) { const c = effColor(it.id); if (c) cnt[c[1]]++; }
   const pct = t => Math.round(cnt[t] / n * 100);
   $('status').innerHTML =
-    `<span><b>${items.length}</b> shapes</span><span>${COL.STYLES[S.cs].label}</span>` +
+    `<span><b>${items.length}</b> shapes${nPhoto ? ` <span title="Shapes holding a photo are left out of the color rules">+ ${nPhoto} with photos</span>` : ''}</span><span>${COL.STYLES[S.cs].label}</span>` +
     (S.cs === 'gray' ? '' : `<span class="mix" title="Share of shapes in each tint">Tints${[1, 2, 3].map(t => `<span class="mix-item"><i class="t${t}"></i>${t}00 <b>${pct(t)}%</b></span>`).join('')}</span>`) +
     (cf.tint ? `<span class="warn" title="Outlined in orange. Try Randomize, or pick a different tint.">⚠ ${cf.tint} share a tint with a neighbour</span>` : '') +
     (cf.same ? `<span class="warn" title="Outlined in orange. In harmony patterns neighbours should use different colors.">⚠ ${cf.same} share a color with a neighbour</span>` : '') +
@@ -855,13 +915,257 @@ function colorStatus(res) {
 
 
 // ---------------- editor preferences (this browser only, not in the link) ----------------
-const UI = (() => { try { return { conflicts: true, ...JSON.parse(localStorage.getItem('bsmh-ui') || '{}') }; } catch { return { conflicts: true }; } })();
+const UI = (() => { try { return { conflicts: true, photoWarn: true, ...JSON.parse(localStorage.getItem('bsmh-ui') || '{}') }; } catch { return { conflicts: true, photoWarn: true }; } })();
+const saveUI = () => { try { localStorage.setItem('bsmh-ui', JSON.stringify(UI)); } catch { /* private mode */ } };
 $('showConflicts').checked = UI.conflicts;
-$('showConflicts').onchange = e => {
-  UI.conflicts = e.target.checked;
-  try { localStorage.setItem('bsmh-ui', JSON.stringify(UI)); } catch { /* private mode */ }
+$('showConflicts').onchange = e => { UI.conflicts = e.target.checked; saveUI(); render(); };
+
+// ---------------- photos ----------------
+let photoSel = [];          // shape ids selected on the Photo tab
+let activePhoto = null;     // id of the photo being edited
+let photoMode = null;       // null | 'focus' (next click sets the focus point) | 'shapes' (choosing its shapes)
+let replaceTarget = null;   // photo id when the file picker is replacing an image
+
+// Placed photos for this render: [{ p, pl }] (pl from PH.place)
+function photoPlacements(res) {
+  const out = [];
+  for (const p of S.photos) { const pl = PH.place(p, res.segments); if (pl) out.push({ p, pl }); }
+  return out;
+}
+function photoOwners(placed) {
+  const m = new Map();
+  for (const { p, pl } of placed) for (const sg of pl.segs) m.set(sg.shapeId, p.id);
+  return m;
+}
+const photoById = id => S.photos.find(p => p.id === id);
+const updatePhoto = (id, patch, opts) => setState({ photos: S.photos.map(p => (p.id === id ? { ...p, ...patch } : p)) }, opts);
+
+function photoLayer(placed) {
+  if (!placed.length) return '';
+  let defs = '', imgs = '';
+  placed.forEach(({ pl }, i) => {
+    defs += `<clipPath id="pclip${i}">${pl.segs.map(sg => `<path d="${sg.d}"/>`).join('')}</clipPath>`;
+    imgs += `<image clip-path="url(#pclip${i})" href="${pl.file.url}" x="${pl.X}" y="${pl.Y}" width="${pl.w}" height="${pl.h}" preserveAspectRatio="none"/>`;
+  });
+  return `<defs>${defs}</defs><g pointer-events="none">${imgs}</g>`;
+}
+
+// Selection, active photo, warnings and the focus point (Photo tab only).
+function photoOverlay(placed, px) {
+  let h = '';
+  const res = last.res;
+  if (UI.photoWarn && !drag) {
+    const bad = placed.filter(({ p, pl }) => PH.checks(p, pl, S.unit).some(c => c.kind !== 'nofocus'));
+    if (bad.length) h += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` +
+      bad.flatMap(({ pl }) => pl.segs.map(sg => `<path d="${sg.d}"/>`)).join('') + '</g>';
+  }
+  if (photoSel.length) {
+    h += `<g fill="rgba(0,51,160,.18)" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none">` +
+      res.segments.filter(sg => photoSel.includes(sg.shapeId)).map(sg => `<path d="${sg.d}"/>`).join('') + '</g>';
+  }
+  const act = placed.find(x => x.p.id === activePhoto);
+  if (act && photoMode !== 'shapes') {
+    h += `<g fill="none" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none">` + act.pl.segs.map(sg => `<path d="${sg.d}"/>`).join('') + '</g>';
+    if (act.p.fx != null) {
+      const x = act.pl.X + act.p.fx * act.pl.w, y = act.pl.Y + act.p.fy * act.pl.h, r = 11 * px;
+      const warn = PH.checks(act.p, act.pl, S.unit).some(c => c.kind === 'focus');
+      const col = warn ? '#E35205' : '#0033A0';
+      h += `<g pointer-events="none"><circle cx="${x}" cy="${y}" r="${r}" fill="rgba(255,255,255,.35)" stroke="#fff" stroke-width="${4 * px}"/>` +
+        `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${col}" stroke-width="${2 * px}"/>` +
+        `<path d="M${x - r * 1.6} ${y}H${x - r * 0.5}M${x + r * 0.5} ${y}H${x + r * 1.6}M${x} ${y - r * 1.6}V${y - r * 0.5}M${x} ${y + r * 0.5}V${y + r * 1.6}" stroke="${col}" stroke-width="${2 * px}"/></g>`;
+    }
+  }
+  return h;
+}
+
+// Shapes for one photo must touch each other (be one connected group).
+function connected(ids) {
+  if (ids.length <= 1) return true;
+  const adj = colorAdj(last.res), set = new Set(ids), seen = new Set([ids[0]]), q = [ids[0]];
+  while (q.length) for (const n of adj.get(q.pop()) || []) if (set.has(n) && !seen.has(n)) { seen.add(n); q.push(n); }
+  return seen.size === set.size;
+}
+// Add or remove a shape from the photo selection, keeping it connected.
+function togglePhotoShape(id) {
+  if (photoSel.includes(id)) {
+    const rest = photoSel.filter(x => x !== id);
+    if (!connected(rest)) { flash('Removing that shape would split the photo. Remove the shapes at the end first.'); return; }
+    photoSel = rest;
+  } else {
+    if (photoSel.length && !connected([...photoSel, id])) { flash('A photo can only cover shapes that touch each other.'); return; }
+    photoSel = [...photoSel, id];
+  }
+}
+
+// Shapes taken by a new or changed photo are freed from any other photo.
+const freeShapes = (photos, ids, except) => photos.map(p => (p.id === except ? p : { ...p, shapes: p.shapes.filter(s => !ids.includes(s)) }));
+
+async function addPhotoFile(file, shapes, replaceId = null) {
+  if (!file || !/^image\//.test(file.type || 'image/')) { flash('That file isn’t an image. Use JPG, PNG or WebP.'); return; }
+  let fid;
+  try { fid = await PH.addFile(file); } catch { flash('Couldn’t read that image here. Use JPG, PNG or WebP.'); return; }
+  const fresh = { fid, zoom: 1, ax: 0.5, ay: 0.5, fx: null, fy: null };
+  if (replaceId) {
+    updatePhoto(replaceId, fresh);
+    activePhoto = replaceId;
+  } else {
+    const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const photos = freeShapes(S.photos, shapes, null);
+    photos.push({ id, n: S.n, shapes: [...shapes], ...fresh });
+    activePhoto = id; photoSel = []; photoMode = null;
+    setState({ photos });
+  }
+  if (activeTab !== 2) selectTab(2);
+  flash('Photo added. Drag to move it, scroll to zoom, and set a focus point.');
+}
+
+function applyPhotoShapes() {
+  if (!activePhoto || !photoSel.length) return;
+  const photos = freeShapes(S.photos, photoSel, activePhoto).map(p => (p.id === activePhoto ? { ...p, n: S.n, shapes: [...photoSel] } : p));
+  photoMode = null; photoSel = [];
+  setState({ photos });
+}
+
+function deletePhoto(id) {
+  const p = photoById(id);
+  if (!p) return;
+  // let the freed shapes get colours that suit their neighbours again
+  const colors = { ...S.colors };
+  for (const s of p.shapes) if (!S.manual[s]) delete colors[s];
+  if (activePhoto === id) { activePhoto = null; photoMode = null; }
+  setState({ photos: S.photos.filter(x => x.id !== id), colors });
+  flash('Photo deleted. Undo brings it back.');
+}
+
+function setPhotoZoom(id, zoom, around = null) {
+  const p = photoById(id), x = last.photos && last.photos.find(q => q.p.id === id);
+  zoom = clamp(zoom, 1, 4);
+  if (!p) return;
+  if (!x) { updatePhoto(id, { zoom }); return; }
+  // keep the photo point under `around` (default: the anchor) where it is
+  const pt = around || x.pl.A;
+  const u = (pt[0] - x.pl.X) / x.pl.w, v = (pt[1] - x.pl.Y) / x.pl.h;
+  const nxt = PH.place({ ...p, zoom }, last.res.segments);
+  const a = PH.anchorFor(nxt, pt[0] - u * nxt.w, pt[1] - v * nxt.h);
+  updatePhoto(id, { zoom, ...a }, { hash: false });
+}
+
+function setFocusAt(id, zx, zy) {
+  const x = last.photos.find(q => q.p.id === id);
+  if (!x) return;
+  const fx = (zx - x.pl.X) / x.pl.w, fy = (zy - x.pl.Y) / x.pl.h;
+  if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return;
+  photoMode = null;
+  // frame the photo around the focus point (as far as the fit allows)
+  updatePhoto(id, { fx, fy, ax: fx, ay: fy });
+}
+
+function photoStatus() {
+  const placed = last.photos || [];
+  const nShapes = placed.reduce((a, x) => a + x.pl.segs.length, 0);
+  const warn = placed.flatMap(x => PH.checks(x.p, x.pl, S.unit).filter(c => c.kind !== 'nofocus'));
+  const unplaced = S.photos.length - placed.length;
+  $('status').innerHTML =
+    `<span><b>${placed.length}</b> photo${placed.length === 1 ? '' : 's'} in <b>${nShapes}</b> shape${nShapes === 1 ? '' : 's'}</span>` +
+    (unplaced ? `<span>${unplaced} not placed</span>` : '') +
+    `<span>${last.res.segments.length} shapes in the pattern</span>` +
+    (warn.length ? `<span class="warn" title="Outlined in orange. Select the photo for details.">⚠ ${warn.length} photo issue${warn.length > 1 ? 's' : ''}</span>` : '');
+}
+
+let photoListKey = '';
+function syncPhotoPanel() {
+  if (activeTab !== 2) return;
+  const placed = last.photos || [];
+  const act = photoById(activePhoto);
+  if (activePhoto && !act) activePhoto = null;
+  $('photoAddGroup').hidden = !!act && photoMode !== 'shapes';
+  $('photoEditGroup').hidden = !act || photoMode === 'shapes';
+  const n = photoSel.length;
+  $('photoSelHint').textContent = n
+    ? `${n} shape${n > 1 ? 's' : ''} selected. Shift-click a touching shape to add it.${photoSel.some(id => photoOwners(placed).has(id)) ? ' Shapes that already hold a photo will move to the new one.' : ''}`
+    : 'Click a shape to put a photo in it. Shift-click touching shapes to spread one photo across them.';
+  $('btnAddPhoto').disabled = !n;
+  if (act) {
+    const x = placed.find(q => q.p.id === act.id), f = PH.FILES.get(act.fid);
+    $('photoThumb').src = f ? f.url : '';
+    $('photoName').textContent = f ? f.name : 'Image missing';
+    const k = x ? x.pl.segs.length : 0;
+    $('photoMeta').textContent = !f ? 'The image file wasn’t found in this browser. Replace it.'
+      : !x ? 'Not placed. Use Change shapes to place it.'
+      : `${k} shape${k > 1 ? 's' : ''} · ${f.w} × ${f.h} px` + (S.unit === 'in' ? ` · ${Math.round(72 / x.pl.s)} ppi` : '');
+    const z = Math.round((act.zoom || 1) * 100);
+    if (document.activeElement !== $('photoZoomNum')) $('photoZoomNum').value = z;
+    $('photoZoom').value = z;
+    $('photoZoom').disabled = $('photoZoomNum').disabled = !x;
+    $('btnFocus').disabled = !x;
+    $('btnFocus').classList.toggle('active', photoMode === 'focus');
+    $('btnFocusClear').disabled = act.fx == null;
+    const cks = x ? PH.checks(act, x.pl, S.unit) : [];
+    $('photoWarn').innerHTML = cks.map(c => `<li class="${c.kind === 'nofocus' ? 'info' : ''}">${c.kind === 'nofocus' ? '' : '⚠ '}${c.text}</li>`).join('');
+  }
+  // list
+  const key = JSON.stringify([S.photos, activePhoto, placed.map(x => x.p.id), S.unit, PH.FILES.size]);
+  if (key === photoListKey) return;
+  photoListKey = key;
+  $('photoList').innerHTML = S.photos.map((p, i) => {
+    const f = PH.FILES.get(p.fid), x = placed.find(q => q.p.id === p.id);
+    const cks = x ? PH.checks(p, x.pl, S.unit).filter(c => c.kind !== 'nofocus') : [];
+    const st = !f ? 'Image missing' : !x ? (p.shapes.length ? 'Out of view' : 'Not placed') : cks.length ? `⚠ ${cks.length} issue${cks.length > 1 ? 's' : ''}` : `${x.pl.segs.length} shape${x.pl.segs.length > 1 ? 's' : ''}`;
+    return `<li><button type="button" data-id="${p.id}" aria-current="${p.id === activePhoto}"><img src="${f ? f.url : ''}" alt=""><span><span class="nm">${f ? f.name.replace(/[<&]/g, '') : 'Photo ' + (i + 1)}</span><span class="st${cks.length || !x ? ' warn' : ''}">${st}</span></span></button></li>`;
+  }).join('');
+  $('photoList').querySelectorAll('button').forEach(b => { b.onclick = () => selectPhoto(b.dataset.id); });
+}
+
+function selectPhoto(id) {
+  activePhoto = id; photoSel = []; photoMode = null;
+  const x = (last.photos || []).find(q => q.p.id === id);
+  if (!x) { photoMode = 'shapes'; flash('Click the shapes this photo should fill, then Apply.'); }
   render();
+}
+
+$('btnAddPhoto').onclick = () => { replaceTarget = null; $('photoFile').click(); };
+$('btnPhotoReplace').onclick = () => { replaceTarget = activePhoto; $('photoFile').click(); };
+$('photoFile').onchange = e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  if (replaceTarget) addPhotoFile(file, null, replaceTarget);
+  else addPhotoFile(file, photoSel);
 };
+$('btnPhotoDelete').onclick = () => activePhoto && deletePhoto(activePhoto);
+$('btnPhotoDone').onclick = () => { activePhoto = null; photoMode = null; render(); };
+$('btnPhotoShapes').onclick = () => {
+  const x = last.photos.find(q => q.p.id === activePhoto);
+  photoSel = x ? x.pl.segs.map(sg => sg.shapeId).filter((v, i, a) => a.indexOf(v) === i) : [];
+  photoMode = 'shapes'; render();
+};
+$('btnFocus').onclick = () => { photoMode = photoMode === 'focus' ? null : 'focus'; render(); };
+$('btnFocusClear').onclick = () => activePhoto && updatePhoto(activePhoto, { fx: null, fy: null });
+$('photoZoom').oninput = e => activePhoto && setPhotoZoom(activePhoto, +e.target.value / 100);
+$('photoZoomNum').onchange = e => activePhoto && setPhotoZoom(activePhoto, clamp(+e.target.value || 100, 100, 400) / 100);
+$('showPhotoWarn').checked = UI.photoWarn;
+$('showPhotoWarn').onchange = e => { UI.photoWarn = e.target.checked; saveUI(); render(); };
+
+// drop an image file onto the canvas
+stage.addEventListener('dragover', e => {
+  if (![...(e.dataTransfer.types || [])].includes('Files')) return;
+  e.preventDefault(); stage.classList.add('drop-target');
+});
+stage.addEventListener('dragleave', e => { if (e.target === stage || !stage.contains(e.relatedTarget)) stage.classList.remove('drop-target'); });
+stage.addEventListener('drop', e => {
+  e.preventDefault(); stage.classList.remove('drop-target');
+  const file = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!file) return;
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const sid = el && el.getAttribute && el.getAttribute('data-sid');
+  const pid = el && el.getAttribute && el.getAttribute('data-photo');
+  if (pid) { addPhotoFile(file, null, pid); return; }                      // onto a photo: replace its image
+  if (photoSel.length && activeTab === 2 && (!sid || photoSel.includes(sid))) { addPhotoFile(file, photoSel); return; }
+  if (sid) { addPhotoFile(file, [sid]); return; }
+  flash('Drop the photo onto a shape.');
+});
+
+// load stored images, then draw them
+PH.loadFiles(S.photos).then(() => { photoListKey = ''; render(); });
 
 // ---------------- export ----------------
 const EXP = (() => { try { return { fmt: 'png', scale: 1, ...JSON.parse(localStorage.getItem('bsmh-export') || '{}') }; } catch { return { fmt: 'png', scale: 1 }; } })();
@@ -871,8 +1175,11 @@ const formatsFor = unit => unit === 'in' ? ['pdf'] : ['png', 'svg'];
 
 function exportShapes() {
   const res = last.res, colorOf = ensureColors(res);
-  return res.segments.map(sg => { const k = colorOf(sg.shapeId); return { d: sg.d, hex: COL.colorHex(k), cmyk: COL.colorCmyk(k) }; });
+  const own = photoOwners(photoPlacements(res));
+  return res.segments.filter(sg => !own.has(sg.shapeId)).map(sg => { const k = colorOf(sg.shapeId); return { d: sg.d, hex: COL.colorHex(k), cmyk: COL.colorCmyk(k) }; });
 }
+// pxPerUnit: output pixels per zone unit (the photo is cropped and sized to that)
+const exportPhotos = pxPerUnit => PH.prepare(photoPlacements(last.res).map(x => x.pl), pxPerUnit);
 function exportName(ext) {
   const style = { gray: 'gray300', primary: 'primary-' + COL.FAMILIES[S.fam].name, mono: 'mono-' + COL.FAMILIES[S.acc].name, harmony: 'harmony' }[S.cs];
   const sc = ext === 'png' && EXP.scale === 2 ? '@2x' : '';
@@ -890,20 +1197,30 @@ function syncExport() {
     png: `Image for screens, ${S.W * EXP.scale} × ${S.H * EXP.scale} px.`,
     svg: 'Vector file for the web or to edit in Illustrator or Figma. Screen (RGB) colors.',
     pdf: `Vector PDF for print at ${fmtIn(S.W)} × ${fmtIn(S.H)} in (${mm(S.W)} × ${mm(S.H)} mm), using the brand CMYK values from the guidelines. For PNG or SVG, switch the zone to pixels on the Pattern tab.`,
-  }[EXP.fmt] + (S.unit === 'px' ? ' For a print PDF, switch the zone to inches on the Pattern tab.' : '');
+  }[EXP.fmt] + (S.unit === 'px' ? ' For a print PDF, switch the zone to inches on the Pattern tab.' : '') +
+    (EXP.fmt === 'pdf' && last.photos && last.photos.length ? ' Photos are included in RGB with an sRGB profile; the printer converts them to CMYK.' : '');
+  const nWarn = last.photos ? last.photos.filter(x => PH.checks(x.p, x.pl, S.unit).some(c => c.kind !== 'nofocus')).length : 0;
+  $('exportWarn').hidden = !nWarn;
+  $('exportWarn').textContent = nWarn ? `⚠ ${nWarn} photo${nWarn > 1 ? 's need' : ' needs'} a look — see the Photo tab.` : '';
   $('exportName').textContent = exportName(EXP.fmt);
 }
 document.querySelectorAll('#fmtList button').forEach(b => { b.onclick = () => { EXP.fmt = b.dataset.fmt; saveExp(); syncExport(); }; });
 document.querySelectorAll('#scaleList button').forEach(b => { b.onclick = () => { EXP.scale = +b.dataset.scale; saveExp(); syncExport(); }; });
-$('btnExport').onclick = async () => {
+async function exportBlob(fmt = EXP.fmt) {
   const shapes = exportShapes(), bg = COL.backgroundOf(S.cs);
   const title = `BSMH pattern ${String(S.n).padStart(2, '0')}`;
+  if (fmt === 'svg') return new Blob([toSVG({ W: S.W, H: S.H, bg, shapes, photos: await exportPhotos(2), title })], { type: 'image/svg+xml' });
+  if (fmt === 'png') return toPNG(toSVG({ W: S.W, H: S.H, bg, shapes, title }), S.W, S.H, EXP.scale, await exportPhotos(EXP.scale));
+  return toPDF({ W: S.W, H: S.H, bg, shapes, photos: await exportPhotos(300 / PT), ppi: PT, title });
+}
+$('btnExport').onclick = async () => {
+  const btn = $('btnExport');
+  btn.disabled = true;
   try {
-    if (EXP.fmt === 'svg') download(new Blob([toSVG({ W: S.W, H: S.H, bg, shapes, title })], { type: 'image/svg+xml' }), exportName('svg'));
-    else if (EXP.fmt === 'png') download(await toPNG(toSVG({ W: S.W, H: S.H, bg, shapes, title }), S.W, S.H, EXP.scale), exportName('png'));
-    else download(toPDF({ W: S.W, H: S.H, bg, shapes, ppi: PT, title }), exportName('pdf'));
+    download(await exportBlob(), exportName(EXP.fmt));
     flash(`Downloaded ${exportName(EXP.fmt)}`);
   } catch (err) { flash('Export failed: ' + err.message); }
+  btn.disabled = false;
 };
 
 let flashT = 0;
@@ -918,8 +1235,10 @@ let drag = null;
 stage.addEventListener('pointerdown', e => {
   if (activeTab !== 0) {
     // outside the Pattern tab the pattern stays put; on the Color tab a click picks shapes
+    if (activeTab === 2) { photoPointerDown(e); return; }
     if (activeTab === 1 && S.cs !== 'gray') {
       const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
+      if (sid && e.target.getAttribute('data-photo')) { flash('This shape holds a photo. Edit it on the Photo tab.'); return; }
       if (!sid) colorSel = [];
       else if (e.shiftKey) colorSel = colorSel.includes(sid) ? colorSel.filter(x => x !== sid) : [...colorSel, sid];
       else colorSel = colorSel.length === 1 && colorSel[0] === sid ? [] : [sid];
@@ -932,9 +1251,10 @@ stage.addEventListener('pointerdown', e => {
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) {
-    if (pick || (activeTab === 1 && S.cs !== 'gray')) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
+    if (pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
     return;
   }
+  if (drag.photo) { photoPointerMove(e); return; }
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
   drag.moved = true;
   let dx = (e.clientX - drag.x) / viewFit.v, dy = (e.clientY - drag.y) / viewFit.v;
@@ -962,6 +1282,7 @@ stage.addEventListener('pointermove', e => {
 const endDrag = () => {
   if (!drag) return;
   const d = drag; drag = null; stage.classList.remove('dragging');
+  if (d.photo) { if (d.moved) { PH.saveMeta(S.photos); commit(); } render(); return; }
   if (!d.moved && pick) {
     const sid = d.target && d.target.getAttribute && d.target.getAttribute('data-sid');
     if (sid) togglePick(sid);
@@ -974,6 +1295,16 @@ stage.addEventListener('pointercancel', endDrag);
 
 stage.addEventListener('wheel', e => {
   e.preventDefault();
+  if (activeTab === 2) {
+    // zoom the photo under the pointer (or the selected one)
+    const pid = (e.target.getAttribute && e.target.getAttribute('data-photo')) || activePhoto;
+    if (!pid) return;
+    if (pid !== activePhoto) { activePhoto = pid; photoSel = []; photoMode = null; }
+    const p = photoById(pid);
+    setPhotoZoom(pid, (p.zoom || 1) * Math.exp(-e.deltaY * 0.0015), zonePoint(e));
+    clearTimeout(wheelSave); wheelSave = setTimeout(() => PH.saveMeta(S.photos), 400);
+    return;
+  }
   if (activeTab !== 0) return;
   const f = Math.exp(-e.deltaY * 0.0015);
   const size = clamp(S.size * f, 10, 2000);
@@ -985,6 +1316,45 @@ stage.addEventListener('wheel', e => {
   const q = makeTransform(engineState(nxt)).inv(zx, zy);
   setState({ size, ox: S.ox + p[0] - q[0], oy: S.oy + p[1] - q[1] });
 }, { passive: false });
+
+let wheelSave = 0;
+function zonePoint(e) {
+  const r = stage.getBoundingClientRect();
+  return [(e.clientX - r.left - viewFit.x0) / viewFit.v, (e.clientY - r.top - viewFit.y0) / viewFit.v];
+}
+function photoPointerDown(e) {
+  const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
+  const pid = e.target.getAttribute && e.target.getAttribute('data-photo');
+  if (photoMode === 'focus') {
+    if (pid === activePhoto) { const [x, y] = zonePoint(e); setFocusAt(activePhoto, x, y); }
+    else flash('Click inside the selected photo to set its focus point.');
+    return;
+  }
+  if (photoMode === 'shapes') { if (sid) { togglePhotoShape(sid); render(); } return; }
+  if (pid && !e.shiftKey) {
+    // select the photo and start moving it
+    if (activePhoto !== pid) { activePhoto = pid; photoSel = []; }
+    const x = last.photos.find(q => q.p.id === pid);
+    stage.setPointerCapture(e.pointerId); stage.classList.add('dragging');
+    drag = { photo: pid, x: e.clientX, y: e.clientY, X: x.pl.X, Y: x.pl.Y, moved: false };
+    render();
+    return;
+  }
+  if (sid) {
+    activePhoto = null;
+    if (e.shiftKey) togglePhotoShape(sid);
+    else photoSel = photoSel.length === 1 && photoSel[0] === sid ? [] : [sid];
+  } else { photoSel = []; activePhoto = null; }
+  render();
+}
+function photoPointerMove(e) {
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
+  drag.moved = true;
+  const x = last.photos.find(q => q.p.id === drag.photo);
+  if (!x) return;
+  const dx = (e.clientX - drag.x) / viewFit.v, dy = (e.clientY - drag.y) / viewFit.v;
+  updatePhoto(drag.photo, PH.anchorFor(x.pl, drag.X + dx, drag.Y + dy), { hash: false, record: false });
+}
 
 // ---------------- keyboard shortcuts ----------------
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -1004,6 +1374,13 @@ const SHORTCUTS = [
     ['Click / ' + kb(SHIFT) + ' + click', 'Select a shape / add to the selection'],
     [kb('1') + kb('2') + kb('3'), 'With shapes selected: set their tint to 100, 200 or 300'],
     [kb('⌫'), 'Selected shapes back to auto color'],
+  ]],
+  ['Photo tab', [
+    ['Click / ' + kb(SHIFT) + ' + click', 'Select a shape / add a touching shape'],
+    ['Drag', 'Move the selected photo'],
+    ['Scroll', 'Zoom the photo under the pointer'],
+    [kb('F'), 'Set the focus point'],
+    [kb('⌫'), 'Delete the selected photo'],
   ]],
   ['Pattern tab', [
     [kb('1') + '–' + kb('7'), 'Choose pattern 01–07'],
@@ -1028,7 +1405,7 @@ const SHORTCUTS = [
   ]],
 ];
 const keySection = ([h, rows]) => `<section><h3>${h}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>`;
-$('keysBody').innerHTML = `<div class="col">${[0, 2, 3].map(i => keySection(SHORTCUTS[i])).join('')}</div><div class="col">${[1, 4].map(i => keySection(SHORTCUTS[i])).join('')}</div>`;
+$('keysBody').innerHTML = `<div class="col">${[0, 3, 4].map(i => keySection(SHORTCUTS[i])).join('')}</div><div class="col">${[1, 2, 5].map(i => keySection(SHORTCUTS[i])).join('')}</div>`;
 const keysDialog = $('keysDialog');
 const openKeys = () => { if (!keysDialog.open) keysDialog.showModal(); };
 $('btnKeys').onclick = openKeys;
@@ -1053,7 +1430,12 @@ document.addEventListener('keydown', e => {
   }
   // tabs: Alt/Option + 1–6 (by key position, since Option changes the character on a Mac)
   if (e.altKey && !mod && /^Digit[1-6]$/.test(e.code)) { e.preventDefault(); selectTab(+e.code.slice(5) - 1); return; }
-  if (e.key === 'Escape') { if (pick) exitPick(); if (colorSel.length) { colorSel = []; render(); } return; }
+  if (e.key === 'Escape') {
+    if (pick) exitPick();
+    if (colorSel.length) { colorSel = []; render(); }
+    if (activeTab === 2) { if (photoMode) photoMode = null; else { photoSel = []; activePhoto = null; } render(); }
+    return;
+  }
   if (typing || mod || keysDialog.open) return;
   if ((e.key === '?' || (e.key === '/' && e.shiftKey))) { e.preventDefault(); openKeys(); return; }
   if (activeTab === 1) {
@@ -1070,6 +1452,11 @@ document.addEventListener('keydown', e => {
       return;
     }
     if ((e.key === 'Backspace' || e.key === 'Delete') && colorSel.length) { e.preventDefault(); autoSelected(); return; }
+    return;
+  }
+  if (activeTab === 2) {
+    if ((e.key === 'Backspace' || e.key === 'Delete') && activePhoto) { e.preventDefault(); deletePhoto(activePhoto); return; }
+    if (e.key.toLowerCase() === 'f' && activePhoto && !e.altKey) { e.preventDefault(); $('btnFocus').click(); return; }
     return;
   }
   if (activeTab !== 0) return;
@@ -1153,6 +1540,13 @@ window.PatternStudio = {
   stretchToEdges, rotations: () => allowedRotations(pattern()),
   pickShapes: ids => { pick = { mode: 'fit', ids: ids.slice(0, 2) }; render(); }, fitShapes, centerOnShape,
   shapesInFrame: () => last.res.shapes.map(s => s.id),
+  segmentsInFrame: () => [...new Set(last.res.segments.map(s => s.shapeId))],
+  exportBlob,
+  addPhoto: async (blob, shapes, name = 'photo.jpg') => addPhotoFile(new File([blob], name, { type: blob.type || 'image/jpeg' }), shapes),
+  photos: () => (last.photos || []).map(({ p, pl }) => ({ ...p, X: pl.X, Y: pl.Y, w: pl.w, h: pl.h, B: pl.B, checks: PH.checks(p, pl, S.unit) })),
+  setFocus: (id, fx, fy) => updatePhoto(id, { fx, fy, ax: fx, ay: fy }),
+  setPhotoZoom: (id, z) => setPhotoZoom(id, z),
+  deletePhoto, adjacency: id => [...(colorAdj(last.res).get(id) || [])],
 };
 
 buildPatternList();

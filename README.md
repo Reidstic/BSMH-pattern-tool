@@ -15,7 +15,7 @@ The result has equal gaps between shapes, an outer margin equal to the gap, and 
 
 `0.x` versions are work in progress. `1.0.0` is the build delivered to the client. See [CHANGELOG.md](CHANGELOG.md).
 
-The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Pattern, Color and Export work. Photo, Text and Motion are still to come.
+The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and **Export**, with Motion to follow. Pattern, Color, Photo and Export work. Text and Motion are still to come.
 
 ## Using it
 
@@ -42,6 +42,17 @@ There are four styles, as in the guidelines (§3.7):
 4. Accent harmony on white
 
 **Randomize** follows the tint and color rules in `js/color.js`. Click shapes to pick colors by hand; hand-picked colors survive Randomize. Neighbours that break the rules are outlined in orange.
+
+## Photo
+
+- Click a shape, or Shift-click touching shapes, then **Add photo…** (or drop an image file onto a shape). One photo can only cover shapes that touch each other.
+- The photo always fills its shapes completely. Drag to move it, scroll or use the slider to zoom (100–400%). It can never be moved far enough to leave a gap.
+- **Focus point:** click the most important part of the photo, like a face. The photo is framed around it, and the tool warns when the point falls in a gap, outside the shapes, or close to a shape's edge.
+- **Resolution warnings:** pixel zones warn when a photo is enlarged past its real size; inch zones warn below 150 ppi at print size (aim for 300).
+- Shapes holding a photo are left out of the color rules and Randomize. They keep a color underneath, which comes back if the photo is deleted.
+- No photo treatments (black and white, duotone, tints): photos are used as they are.
+- Photos are saved in this browser (IndexedDB), not in the page link. Switching to another pattern leaves them in the list, unplaced.
+- Export: PNG and SVG embed the photos cropped to their shapes; the print PDF embeds them in RGB with an sRGB profile, at up to 300 ppi, for the printer to convert to CMYK.
 
 ## Export
 
@@ -111,6 +122,8 @@ js/geometry.js      clip → divide → offset → round engine, snapping helper
 js/patterns.js      generated pattern geometry
 js/color.js         brand palette (hex + CMYK), color rules, randomizer
 js/export.js        SVG / PNG / CMYK PDF export
+js/photos.js        photo storage, placement, checks and export crops
+js/srgb.js          sRGB ICC profile (public domain) for photos in the PDF
 js/version.js       current version
 fonts/              BSMH Sans webfonts (client-licensed)
 reference/          original pattern SVGs from the brand team
