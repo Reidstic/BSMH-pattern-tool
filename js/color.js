@@ -118,6 +118,7 @@ function weightsFor(item, ctx, colors, counts, total) {
       if (nb.some(c => famOf(c) === f)) w *= 0.08;                      // same colour next door
       w /= 1 + (counts.f[f] || 0) * 0.5;                                // spread the colours around
       w /= 1 + (counts.k[k] || 0) * 1.5;                                // and the exact swatches
+      if (t === 1 && counts.k[k]) w *= 0.08;                             // each 100 tint once per design
       if (k === 'R1') w *= item.area <= smallArea && (counts.k.R1 || 0) < Math.max(1, Math.floor(nItems / 14)) ? 0.25 : 0;
       if ((k === 'Y3' || k === 'O3') && item.area >= bigArea) w *= 4;  // warm, light colours for big shapes
       if (t === 1 && item.area >= bigArea) w *= 0.35;                   // keep strong colours off the biggest shapes
@@ -169,6 +170,9 @@ export function scoreColors(items, adj, colors, style) {
     const fams = Object.keys(counts.f).length;
     s += Math.max(0, Math.min(6, n) - fams) * 1.5;                    // use a good spread of colours
     s += Math.max(0, (counts.k.R1 || 0) - Math.max(1, Math.floor(n / 14))) * 8;
+    // each colour's 100 tint should appear only once. Weighted the same as a
+    // pair of neighbours sharing a tint: both rules are 'last resort' to break
+    for (const k in counts.k) if (tintOf(k) === 1 && counts.k[k] > 1) s += (counts.k[k] - 1) * 10;
   }
   return s;
 }
@@ -201,20 +205,27 @@ export function randomize(items, adj, { style, fam, acc, seed = 1, locked = {}, 
 // improves the overall score.
 function polish(items, adj, colors, ctx, locked, r) {
   let cur = { ...colors }, score = scoreColors(items, adj, cur, ctx.style);
-  for (let step = 0; step < 150; step++) {
-    const { tint, same } = conflicts(items, adj, cur, ctx.style);
-    const bad = [...new Set([...tint, ...same])].filter(id => !locked[id]);
+  const steps = Math.max(300, Math.min(1500, items.length * 12));
+  let stale = 0;
+  for (let step = 0; step < steps && stale < 60; step++) {
+    const { tint, same, repeat } = conflicts(items, adj, cur, ctx.style);
+    const bad = [...new Set([...tint, ...same, ...repeat])].filter(id => !locked[id]);
     if (!bad.length) break;
-    const id = bad[Math.floor(r() * bad.length)];
+    // try the shape in conflict, or sometimes one of its neighbours: freeing
+    // a neighbour is often what lets the conflict resolve
+    let id = bad[Math.floor(r() * bad.length)];
+    if (r() < 0.4) {
+      const nbs = [...(adj.get(id) || [])].filter(x => !locked[x]);
+      if (nbs.length) id = nbs[Math.floor(r() * nbs.length)];
+    }
     let bestK = cur[id], bestS = score;
     for (const k of ctx.cands) {
       if (k === cur[id]) continue;
-      const trial = { ...cur, [id]: k };
-      const sc = scoreColors(items, adj, trial, ctx.style);
+      const sc = scoreColors(items, adj, { ...cur, [id]: k }, ctx.style);
       if (sc < bestS - 1e-9) { bestS = sc; bestK = k; }
     }
-    if (bestK === cur[id]) continue;
-    cur[bestK === cur[id] ? '' : id] = bestK; score = bestS;
+    if (bestK === cur[id]) { stale++; continue; }
+    cur[id] = bestK; score = bestS; stale = 0;
   }
   return cur;
 }
@@ -239,14 +250,20 @@ export function fillMissing(items, adj, colors, { style, fam, acc }) {
   return out;
 }
 
-// Rule checks for the status bar: neighbours sharing a tint / colour.
+// Rule checks for the status bar: neighbours sharing a tint / colour, and
+// (harmony) a colour's 100 tint used more than once.
 export function conflicts(items, adj, colors, style) {
-  const tint = new Set(), same = new Set();
+  const tint = new Set(), same = new Set(), repeat = new Set();
+  if (style === 'harmony') {
+    const by = {};
+    for (const it of items) { const k = colors[it.id]; if (k && tintOf(k) === 1) (by[k] = by[k] || []).push(it.id); }
+    for (const k in by) if (by[k].length > 1) by[k].forEach(id => repeat.add(id));
+  }
   for (const it of items) for (const nb of adj.get(it.id) || []) {
     const a = colors[it.id], b = colors[nb];
     if (!a || !b || style === 'gray') continue;
     if (tintOf(a) === tintOf(b)) tint.add(it.id);
     if (style === 'harmony' && famOf(a) === famOf(b)) same.add(it.id);
   }
-  return { tint, same };
+  return { tint, same, repeat };
 }

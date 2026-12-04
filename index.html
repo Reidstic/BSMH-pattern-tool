@@ -159,7 +159,14 @@
 
         <section class="group" id="pdfOpts">
           <h2>Print size</h2>
-          <label class="field"><span>Resolution the zone was sized for (ppi)</span><input type="number" id="ppi" min="36" max="1200" step="1" value="300"></label>
+          <label class="field"><span>Pixels per inch (ppi)</span><select id="ppi">
+            <option value="72">72 ppi · 1 px = 1 pt</option>
+            <option value="100">100 ppi · large format</option>
+            <option value="150">150 ppi · posters, banners</option>
+            <option value="200">200 ppi</option>
+            <option value="300">300 ppi · standard print</option>
+            <option value="600">600 ppi</option>
+          </select></label>
           <p class="hint" id="pdfSize"></p>
         </section>
 

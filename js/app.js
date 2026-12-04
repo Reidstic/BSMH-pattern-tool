@@ -21,7 +21,7 @@ const PRESETS = [
   ['LinkedIn post', 1200, 627],
   ['LinkedIn banner', 1584, 396],
   ['Email header', 1200, 400],
-  ['Letter (8.5 × 11 in @ 300 dpi)', 2550, 3300],
+  ['Letter (8.5 × 11 in @ 300 ppi)', 2550, 3300],
 ];
 
 // Preview colours for now; real colour comes with the Color tab.
@@ -245,9 +245,9 @@ function render() {
     html += `<g fill="none" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none">` + sel.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
   }
   if (pick && pick.ids.length) {
-    const sel = res.shapes.filter(s => pick.ids.includes(s.id));
+    const sel = res.segments.filter(s => pick.ids.includes(s.shapeId));
     html += `<g fill="rgba(0,51,160,.18)" stroke="#0033A0" stroke-width="${2.5 * px}" pointer-events="none">` +
-      sel.map(s => `<polygon points="${s.poly.map(p => p.join(',')).join(' ')}"/>`).join('') + '</g>';
+      sel.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
   }
   html += `<g id="hoverLayer" fill="rgba(0,51,160,.12)" stroke="#93A9D7" stroke-width="${2 * px}" pointer-events="none"></g>`;
   view.innerHTML = html;
@@ -569,8 +569,9 @@ function drawHover(id) {
   if (!layer || id === hoverId) return;
   hoverId = id;
   const picking = pick || (activeTab === 1 && S.cs !== 'gray');
-  const sh = picking && id && !(pick ? pick.ids : colorSel).includes(id) && last.res.shapes.find(s => s.id === id);
-  layer.innerHTML = sh ? `<polygon points="${sh.poly.map(p => p.join(',')).join(' ')}"/>` : '';
+  // outline the finished (offset + rounded) shape, every visible piece of it
+  const segs = picking && id && !(pick ? pick.ids : colorSel).includes(id) ? last.res.segments.filter(s => s.shapeId === id) : [];
+  layer.innerHTML = segs.map(s => `<path d="${s.d}"/>`).join('');
 }
 
 function enterPick(mode = 'fit') { pick = { mode, ids: [] }; syncControls(); render(); }
@@ -661,7 +662,7 @@ function colorConflicts() {
   const { items } = colorItems(last.res), adj = colorAdj(last.res);
   const cols = Object.fromEntries(items.map(it => [it.id, effColor(it.id)]));
   const cf = COL.conflicts(items, adj, cols, S.cs);
-  return { ids: new Set([...cf.tint, ...cf.same]), tint: cf.tint.size, same: cf.same.size };
+  return { ids: new Set([...cf.tint, ...cf.same, ...cf.repeat]), tint: cf.tint.size, same: cf.same.size, repeat: cf.repeat.size };
 }
 
 function randomizeColors() {
@@ -773,14 +774,19 @@ function colorStatus(res) {
   const pct = t => Math.round(cnt[t] / n * 100);
   $('status').innerHTML =
     `<span><b>${items.length}</b> shapes</span><span>${COL.STYLES[S.cs].label}</span>` +
-    (S.cs === 'gray' ? '' : `<span>Tints: 100 · ${pct(1)}% · 200 · ${pct(2)}% · 300 · ${pct(3)}%</span>`) +
-    (cf.tint ? `<span class="warn" title="Outlined in orange. Try Randomize, or pick a different tint.">⚠ ${cf.tint} shapes share a tint with a neighbour</span>` : '') +
-    (cf.same ? `<span class="warn" title="Outlined in orange. In harmony patterns neighbours should use different colors.">⚠ ${cf.same} shapes share a color with a neighbour</span>` : '');
+    (S.cs === 'gray' ? '' : `<span>100 · ${pct(1)}% / 200 · ${pct(2)}% / 300 · ${pct(3)}%</span>`) +
+    (cf.tint ? `<span class="warn" title="Outlined in orange. Try Randomize, or pick a different tint.">⚠ ${cf.tint} share a tint with a neighbour</span>` : '') +
+    (cf.same ? `<span class="warn" title="Outlined in orange. In harmony patterns neighbours should use different colors.">⚠ ${cf.same} share a color with a neighbour</span>` : '') +
+    (cf.repeat ? `<span class="warn" title="Outlined in orange. Each color's 100 tint should appear only once per design.">⚠ ${cf.repeat} repeat a 100 tint</span>` : '');
 }
 
 
 // ---------------- export ----------------
 const EXP = (() => { try { return { fmt: 'png', scale: 1, ppi: 300, ...JSON.parse(localStorage.getItem('bsmh-export') || '{}') }; } catch { return { fmt: 'png', scale: 1, ppi: 300 }; } })();
+{ // older saved settings could hold any number; snap to the nearest listed ppi
+  const opts = [72, 100, 150, 200, 300, 600];
+  if (!opts.includes(+EXP.ppi)) EXP.ppi = opts.reduce((a, b) => Math.abs(b - EXP.ppi) < Math.abs(a - EXP.ppi) ? b : a, 300);
+}
 const saveExp = () => { try { localStorage.setItem('bsmh-export', JSON.stringify(EXP)); } catch { /* private mode */ } };
 
 function exportShapes() {
@@ -809,7 +815,7 @@ function syncExport() {
 }
 document.querySelectorAll('#fmtList button').forEach(b => { b.onclick = () => { EXP.fmt = b.dataset.fmt; saveExp(); syncExport(); }; });
 document.querySelectorAll('#scaleList button').forEach(b => { b.onclick = () => { EXP.scale = +b.dataset.scale; saveExp(); syncExport(); }; });
-$('ppi').onchange = e => { EXP.ppi = clamp(Math.round(+e.target.value || 300), 36, 1200); saveExp(); syncExport(); };
+$('ppi').onchange = e => { EXP.ppi = +e.target.value || 300; saveExp(); syncExport(); };
 $('btnExport').onclick = async () => {
   const shapes = exportShapes(), bg = COL.backgroundOf(S.cs);
   const title = `BSMH pattern ${String(S.n).padStart(2, '0')}`;
@@ -1061,7 +1067,7 @@ window.PatternStudio = {
   set: patch => setState(patch),
   svg: () => toSVG({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes() }),
   pdf: ppi => toPDF({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes(), ppi: ppi || EXP.ppi }),
-  randomizeColors, setStyle, selectTab, colorConflicts: () => { const c = colorConflicts(); return { tint: c.tint, same: c.same }; },
+  randomizeColors, setStyle, selectTab, colorConflicts: () => { const c = colorConflicts(); return { tint: c.tint, same: c.same, repeat: c.repeat }; },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
   alignEdges: () => alignBest(), alignEdge, undo, redo, history: () => ({ steps: hist.list.length, at: hist.i }), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
   stretchToEdges, rotations: () => allowedRotations(pattern()),

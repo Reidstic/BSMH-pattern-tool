@@ -59,7 +59,7 @@ body { font-family: "BSMH Sans", system-ui, sans-serif; color: var(--ink); backg
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips button { font: inherit; font-size: 12px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; }
-.chips button[aria-checked="true"] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.chips button[aria-checked="true"], .chips button[aria-checked="true"]:hover { background: var(--blue); border-color: var(--blue); color: #fff; }
 
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; margin: 10px 0; cursor: pointer; }
 .check input { accent-color: var(--blue); }

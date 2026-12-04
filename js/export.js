@@ -74,26 +74,34 @@ export function toPDF({ W, H, bg, shapes, ppi = 300, title = 'BSMH pattern' }) {
   }
   content += 'Q\n';
   const esc = t => t.replace(/[\\()]/g, m => '\\' + m);
+  // Marked as a CMYK document two ways, so design and print apps (Illustrator,
+  // Acrobat, RIPs) open it in CMYK instead of converting to RGB:
+  //  - the page's blending colour space is DeviceCMYK
+  //  - a CMYK output intent: US Web Coated SWOP (CGATS TR 001), a registered
+//    print condition, so no profile needs embedding
   const objs = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Catalog /Pages 2 0 R /OutputIntents [6 0 R] >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(Wpt)} ${f(Hpt)}] /TrimBox [0 0 ${f(Wpt)} ${f(Hpt)}] /Contents 4 0 R /Resources << >> >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(Wpt)} ${f(Hpt)}] /TrimBox [0 0 ${f(Wpt)} ${f(Hpt)}] /BleedBox [0 0 ${f(Wpt)} ${f(Hpt)}] /Contents 4 0 R /Resources << >> /Group << /Type /Group /S /Transparency /CS /DeviceCMYK >> >>`,
     `<< /Length ${new TextEncoder().encode(content).length} >>\nstream\n${content}endstream`,
-    `<< /Title (${esc(title)}) /Creator (BSMH Pattern Studio) /Producer (BSMH Pattern Studio) >>`,
+    `<< /Title (${esc(title)}) /Creator (BSMH Pattern Studio) /Producer (BSMH Pattern Studio) /Trapped /False >>`,
+    '<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (CGATS TR 001) /OutputCondition (SWOP, US web coated) /RegistryName (http://www.color.org) /Info (U.S. Web Coated SWOP v2 compatible) >>',
   ];
-  let pdf = '%PDF-1.4\n%âãÏÓ\n';
-  const offs = [];
   const enc = new TextEncoder();
-  let bytes = enc.encode(pdf).length;
-  const parts = [pdf];
+  const parts = [enc.encode('%PDF-1.4\n%'), new Uint8Array([0xE2, 0xE3, 0xCF, 0xD3]), enc.encode('\n')];
+  let bytes = parts.reduce((a, p) => a + p.length, 0);
+  const offs = [];
+  const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); bytes += b.length; };
   objs.forEach((o, i) => {
     offs.push(bytes);
-    const chunk = `${i + 1} 0 obj\n${o}\nendobj\n`;
-    parts.push(chunk); bytes += enc.encode(chunk).length;
+    put(`${i + 1} 0 obj\n`);
+    (Array.isArray(o) ? o : [o]).forEach(put);
+    put('\nendobj\n');
   });
-  const xref = `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
-  parts.push(xref + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${bytes}\n%%EOF\n`);
-  return new Blob(parts.map(p => enc.encode(p)), { type: 'application/pdf' });
+  const xrefAt = bytes;
+  put(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join(''));
+  put(`trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
 }
 
 export function download(blob, name) {

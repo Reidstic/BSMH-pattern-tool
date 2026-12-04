@@ -17,6 +17,27 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.2.1] – 2026-12-04
+
+### Changed
+- Hover outlines follow the finished shape (offset and rounded) instead of the
+  original polygon, in every mode. Picked shapes in Fit to shapes / Center on
+  shape are outlined the same way.
+- Harmony: each color's 100 tint is used once per design. A repeat is a last
+  resort, weighted the same as neighbours sharing a tint. Repeats are outlined
+  in orange and counted in the status bar.
+- Randomize's clean-up pass searches longer and can recolor a neighbour to
+  resolve a conflict.
+- Print PDF resolution is now a dropdown of common ppi values (72, 100, 150,
+  200, 300, 600). "dpi" wording changed to "ppi".
+
+### Fixed
+- Print PDF opened as an RGB document in some apps, converting the CMYK
+  values. The page now declares a CMYK blending space and a CMYK output intent
+  (US Web Coated SWOP, CGATS TR 001).
+- Selected format/resolution buttons kept white text on a light background
+  when hovered.
+
 ## [0.2.0] – 2026-12-04
 
 Colour milestone, plus a first version of Export.
