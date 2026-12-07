@@ -17,6 +17,12 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.9] – 2026-12-07
+
+### Changed
+- Cancel buttons (on the panel and in the canvas banners) use the brand Red
+  tints: Red 300 fill, Red 200 border, dark red text; Red 100 border on hover.
+
 ## [0.4.8] – 2026-12-07
 
 ### Changed
