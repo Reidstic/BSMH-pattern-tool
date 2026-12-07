@@ -188,12 +188,13 @@
       <div class="pane" id="pane-text" role="tabpanel" aria-labelledby="tab-text" hidden>
         <section class="group" id="txtIntro">
           <h2>Add text</h2>
-          <p class="hint top">Click a shape to put a headline in it, or draw a text frame for a label, headline, lead, body text and logo. A second frame can hold just a logo.</p>
-          <div class="btns">
+          <p class="hint top">Put a headline in a shape, or draw a frame for a label, headline, lead, body text and logo. A second frame can hold just a logo.</p>
+          <div class="btns stack">
+            <button type="button" id="btnAddShapeText">Add text to a shape</button>
             <button type="button" id="btnDrawBox">Draw text frame</button>
             <button type="button" id="btnDrawLogo">Draw logo frame</button>
           </div>
-          <p class="hint" id="drawBoxHint">Drag to draw; edges snap to pattern lines (Alt places freely). Watch for tiny shapes outlined in orange.</p>
+          <p class="hint" id="drawBoxHint" hidden>Drag to draw; edges snap to pattern lines (Alt places freely). Watch for tiny shapes outlined in orange.</p>
           <div id="txtBrandWarn"></div>
         </section>
 

@@ -42,7 +42,7 @@ There are four styles from the guidelines (§3.7), plus one new style:
 4. Accent harmony on white
 5. **Palette mix** (new, not yet in the guidelines): three colors from across the brand, all three tints. The palettes are Cool (BS Blue, Aqua, Chartreuse), Warm (Yellow, Orange, Violet), Fresh (Green, Chartreuse, Yellow) and Calm (MH Blue, Aqua, Navy, with no Navy 100). Neighbours always change tint, but a color can sit next to itself in another tint.
 
-**Randomize** follows the tint and color rules in `js/color.js`. Click shapes to pick colors by hand; hand-picked colors survive Randomize. Neighbours that break the rules are outlined in orange.
+**Randomize** follows the tint and color rules in `js/color.js`. Click shapes to pick colors by hand; hand-picked colors survive Randomize. Rule breaks are outlined on the preview. Orange dashes mark a warning: 100 tints touching, a color next to itself in Harmony, or a repeated 100 in Harmony. Yellow dots mark a caution: lighter (200 or 300) tints touching.
 
 - **Stretch to 4th edge:** when exactly three edges line up, stretches the pattern along the open axis (up to 10%, anchored at the opposite edge) so the nearest line meets the 4th edge. Moving, resizing or rotating removes the stretch.
 
@@ -63,7 +63,7 @@ There are four styles from the guidelines (§3.7), plus one new style:
 Text follows the guidelines' type hierarchy (§3.3) and text accessibility page (§3.4). Sizes are in points in both modes (1 pt = 1 px in Digital). All text is drawn as outlines from the BSMH Sans font data, so exports look identical everywhere and no fonts are needed to open them.
 
 **Headline in a shape**
-- Click a shape and type. BSMH Sans Headline ExtraBold only, left or center aligned, with the block centred in the shape.
+- Press **Add text to a shape** (H), then click a shape and type. Shapes that already hold text can be clicked anytime. BSMH Sans Headline ExtraBold only, left or center aligned, with the block centred in the shape.
 - The size you set is a maximum: the headline wraps and scales down to fit with padding, never below 14 pt (Print) or 24 px (Digital). Shapes too small for that can't be chosen.
 - Accessibility: white shapes take BS Blue or MH Blue; 100-tint shapes take white. Shapes in 200 or 300 tints can't hold text; the panel offers to switch the shape to an allowed 100 tint (as a hand pick, so Randomize leaves it).
 - Shapes holding a photo can't hold text.

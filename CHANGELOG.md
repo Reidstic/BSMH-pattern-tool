@@ -17,6 +17,19 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.4] – 2026-12-07
+
+### Changed
+- **Tint warnings have two levels.** When 100 tints touch, it's still an orange
+  warning. When lighter tints (200/300) touch, it's now a yellow caution: a
+  thinner dotted outline and a softer status pill. The rules that trigger them
+  haven't changed.
+- **Text tab starts with three buttons:** Add text to a shape (H), Draw text
+  frame (B), Draw logo frame (L). You only add text to an empty shape after
+  pressing the first button; shapes that already hold text can be clicked
+  anytime.
+- More space under the header logo.
+
 ## [0.4.3] – 2026-12-07
 
 ### Added

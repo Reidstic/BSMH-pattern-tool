@@ -65,6 +65,7 @@ body { font-family: "BSMH Sans", system-ui, sans-serif; color: var(--ink); backg
 .check input { accent-color: var(--blue); }
 
 .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.btns.stack { grid-template-columns: 1fr; }
 .btns button { font: inherit; font-size: 12px; padding: 8px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
 .btns button:hover, .chips button:hover { border-color: var(--blue200); background: var(--blue300); }
 button:focus-visible, input:focus-visible, select:focus-visible, .stage:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
@@ -131,6 +132,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, .stage:focus-vi
 .banner button:disabled { opacity: .45; cursor: default; }
 .banner[hidden] { display: none; }
 
+.status .caution { color: #6B4A00; background: var(--yellow300, #FDF2D9); box-shadow: 0 0 0 1px var(--yellow200, #F9DB93) inset; border-radius: 4px; padding: 2px 7px; }
 .status .warn { color: #8A3D00; background: var(--orange300); box-shadow: 0 0 0 1px var(--orange200) inset; border-radius: 4px; padding: 2px 7px; }
 .hint.warn { color: #9A4A00; }
 
@@ -253,12 +255,14 @@ button.wide.active { background: var(--blue); border-color: var(--blue); color: 
 .stage.texting path[data-sid] { cursor: pointer; }
 .stage.texting [data-box] { cursor: move; }
 .stage.drawing-box { cursor: crosshair; }
+.stage.texting path[data-sid] { cursor: default; }
+.stage.texting path[data-sid][data-hastext], .stage.picking-shape path[data-sid] { cursor: pointer; }
 .stage.drawing-box path { cursor: crosshair !important; }
 .swatches button.named { color: #fff; font: inherit; font-size: 12px; font-weight: 700; }
 select.headlines { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
 .linkbtn { font: inherit; font-weight: 700; color: var(--blue); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 #txtBrandWarn .warn-box { margin-top: 10px; }
 
-.brand-logo { height: 13px; margin-bottom: 14px; }
+.brand-logo { height: 13px; margin-bottom: 22px; }
 .brand-logo svg { height: 100%; width: auto; display: block; }
 p.mini { font-size: 11px; font-weight: 700; color: var(--gray100); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 6px; }

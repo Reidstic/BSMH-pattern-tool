@@ -330,10 +330,11 @@ function render() {
   const placed = photoPlacements(res);
   last.photos = placed;
   const owner = photoOwners(placed);
+  const hasText = new Set(activeTab === 3 ? S.texts.map(t => t.shape) : []);
   html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" fill="${COL.backgroundOf(S.cs).hex}" stroke="#d6d7d7" stroke-width="${px}"/>`;
   html += '<g>' + res.segments.map(s => owner.has(s.shapeId)
     ? `<path data-sid="${s.shapeId}" data-photo="${owner.get(s.shapeId)}" d="${s.d}" fill="none" pointer-events="all"/>`
-    : `<path data-sid="${s.shapeId}" d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
+    : `<path data-sid="${s.shapeId}"${hasText.has(s.shapeId) ? ' data-hastext="1"' : ''} d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
   html += photoLayer(placed);
   const lay = textLayout(res, colorOf, owner);
   last.text = lay;
@@ -343,7 +344,8 @@ function render() {
   if (tiny.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + tiny.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
   if (activeTab === 1 && !drag && UI.conflicts) {
     const cf = colorConflicts();
-    const bad = res.segments.filter(s => cf.ids.has(s.shapeId));
+    const soft = res.segments.filter(s => cf.soft.has(s.shapeId)), bad = res.segments.filter(s => cf.strong.has(s.shapeId));
+    if (soft.length) html += `<g fill="none" stroke="#C98A00" stroke-width="${1.5 * px}" stroke-dasharray="${2 * px} ${3 * px}" stroke-linecap="round" pointer-events="none">` + soft.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
     if (bad.length) html += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` + bad.map(s => `<path d="${s.d}"/>`).join('') + '</g>';
   }
   if (activeTab === 1 && colorSel.length) {
@@ -364,7 +366,8 @@ function render() {
   stage.classList.toggle('coloring', activeTab === 1 && S.cs !== 'gray');
   stage.classList.toggle('photoing', activeTab === 2);
   stage.classList.toggle('texting', activeTab === 3);
-  stage.classList.toggle('drawing-box', activeTab === 3 && !!textMode);
+  stage.classList.toggle('drawing-box', activeTab === 3 && (textMode === 'box' || textMode === 'box2'));
+  stage.classList.toggle('picking-shape', activeTab === 3 && textMode === 'shape');
   stage.classList.toggle('photo-focus', activeTab === 2 && photoMode === 'focus');
   status(res);
   if (activeTab === 0) syncStretch();
@@ -748,6 +751,7 @@ function drawHover(id) {
   let ids = id ? [id] : [];
   if ((activeTab === 1 || activeTab === 3) && own.has(id)) ids = [];  // photo shapes take no colour or text
   if (activeTab === 3 && id && textSel && textSel.kind === 'shape' && textSel.id === id) ids = [];
+  if (activeTab === 3 && textMode !== 'shape' && !S.texts.some(t => t.shape === id)) ids = [];  // empty shapes only light up after 'Add text to a shape'
   if (activeTab === 2 && own.has(id) && photoMode !== 'shapes') {    // hovering a photo outlines all of it
     const pid = own.get(id);
     ids = pid === activePhoto ? [] : [...own].filter(([, v]) => v === pid).map(([k]) => k);
@@ -856,11 +860,16 @@ function ensureColors(res) {
 }
 
 function colorConflicts() {
-  if (!last || S.cs === 'gray') return { ids: new Set(), tint: 0, same: 0 };
+  if (!last || S.cs === 'gray') return { ids: new Set(), soft: new Set(), strong: new Set(), tint: 0, tintSoft: 0, same: 0, repeat: 0 };
   const { items, adj } = ruleData(last.res);
   const cols = Object.fromEntries(items.map(it => [it.id, effColor(it.id)]));
   const cf = COL.conflicts(items, adj, cols, S.cs);
-  return { ids: new Set([...cf.tint, ...cf.same, ...cf.repeat]), tint: cf.tint.size, same: cf.same.size, repeat: cf.repeat.size };
+  // 100 tints touching, matching colors and repeated 100s are warnings (orange);
+  // lighter tints touching is only a caution (yellow)
+  const strong = new Set([...cf.tintStrong, ...cf.same, ...cf.repeat]);
+  const soft = new Set([...cf.tint].filter(id => !strong.has(id)));
+  const tintSoft = [...cf.tint].filter(id => !cf.tintStrong.has(id)).length;
+  return { ids: new Set([...strong, ...soft]), strong, soft, tint: cf.tintStrong.size, tintSoft, same: cf.same.size, repeat: cf.repeat.size };
 }
 
 function randomizeColors() {
@@ -991,7 +1000,8 @@ function colorStatus(res) {
   $('status').innerHTML =
     `<span><b>${items.length}</b> shapes${nPhoto ? ` <span title="Shapes holding a photo are left out of the color rules">+ ${nPhoto} with photos</span>` : ''}</span><span>${COL.STYLES[S.cs].label}</span>` +
     (S.cs === 'gray' ? '' : `<span class="mix" title="Share of shapes in each tint">Tints${[1, 2, 3].map(t => `<span class="mix-item"><i class="t${t}"></i>${t}00 <b>${pct(t)}%</b></span>`).join('')}</span>`) +
-    (cf.tint ? `<span class="warn" title="Outlined in orange. Try Randomize, or pick a different tint.">⚠ ${cf.tint} share a tint with a neighbour</span>` : '') +
+    (cf.tint ? `<span class="warn" title="Outlined in orange. Strong 100 tints shouldn’t touch. Try Randomize, or pick a different tint.">⚠ ${cf.tint} 100 tints touch</span>` : '') +
+    (cf.tintSoft ? `<span class="caution" title="Dotted in yellow. Lighter tints touching is softer, but it’s better avoided. Try Randomize, or pick a different tint.">${cf.tintSoft} share a light tint</span>` : '') +
     (cf.same ? `<span class="warn" title="Outlined in orange. In harmony patterns neighbours should use different colors.">⚠ ${cf.same} share a color with a neighbour</span>` : '') +
     (cf.repeat ? `<span class="warn" title="Outlined in orange. Each color's 100 tint should appear only once per design.">⚠ ${cf.repeat} repeat a 100 tint</span>` : '');
 }
@@ -1274,7 +1284,7 @@ PH.loadFiles(S.photos).then(() => { photoListKey = ''; render(); });
 // S.box2:  the logo frame { x, y, w, h, fill, outline, logo }
 // logo:    { brand: 'bsmh'|'bs'|'mh', lockup: 'h'|'s'|'y', width } (pt)
 let textSel = null;          // { kind: 'shape', id } | { kind: 'box', which: 'box'|'box2' } | null
-let textMode = null;         // 'box' | 'box2' while drawing that frame
+let textMode = null;         // 'box' | 'box2' while drawing that frame, 'shape' while picking a shape
 const FRAMES = ['box', 'box2'];
 const minShapeText = () => (S.unit === 'in' ? 14 : 24);       // smallest headline allowed in a shape
 const defaultTextSize = () => Math.max(12, Math.round(Math.min(S.W, S.H) * 0.07));
@@ -1525,6 +1535,17 @@ function textPointerDown(e) {
   const handle = e.target.getAttribute && e.target.getAttribute('data-handle');
   const onBox = e.target.getAttribute && e.target.getAttribute('data-box');
   const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
+  if (textMode === 'shape') {
+    if (!sid) { textMode = null; render(); return; }
+    if (e.target.getAttribute('data-photo')) { flash('This shape holds a photo, so it can’t hold text.'); return; }
+    const seg = shapeSeg(last.res, sid);
+    if (seg && !S.texts.some(t => t.shape === sid) && !canHoldText(seg)) { flash('This shape is too small for a headline. Try a bigger one.'); return; }
+    textMode = null;
+    textSel = { kind: 'shape', id: sid };
+    render();
+    setTimeout(() => { const ta = $('txtShapeText'); if (ta && !$('txtShapeGroup').hidden && !$('txtShapeEdit').hidden) ta.focus(); }, 0);
+    return;
+  }
   if (textMode) {
     const which = textMode;
     boxSnap = snapTargets(which);
@@ -1543,8 +1564,7 @@ function textPointerDown(e) {
     render();
     return;
   }
-  if (sid) {
-    if (e.target.getAttribute('data-photo')) { flash('This shape holds a photo, so it can’t hold text.'); return; }
+  if (sid && S.texts.some(t => t.shape === sid)) {
     const seg = shapeSeg(last.res, sid);
     if (seg && !S.texts.some(t => t.shape === sid) && !canHoldText(seg)) { flash('This shape is too small for a headline. Try a bigger one.'); return; }
     textSel = { kind: 'shape', id: sid };
@@ -1618,6 +1638,10 @@ function syncTextPanel() {
   if (activeTab !== 3) return;
   if (textSel && textSel.kind === 'box' && !S[textSel.which]) textSel = null;
   const lay = last.text || { shapes: [], box: null, box2: null };
+  $('btnAddShapeText').textContent = textMode === 'shape' ? 'Click a shape…' : 'Add text to a shape';
+  $('btnAddShapeText').classList.toggle('active', textMode === 'shape');
+  $('drawBoxHint').textContent = textMode === 'shape' ? 'Click a white or 100-tint shape that’s big enough for a headline. Esc to cancel.' : 'Drag to draw; edges snap to pattern lines (Alt places freely). Watch for tiny shapes outlined in orange.';
+  $('drawBoxHint').hidden = !textMode;
   $('btnDrawBox').textContent = textMode === 'box' ? 'Drag on the canvas…' : S.box ? 'Redraw text frame' : 'Draw text frame';
   $('btnDrawBox').classList.toggle('active', textMode === 'box');
   $('btnDrawLogo').textContent = textMode === 'box2' ? 'Drag on the canvas…' : S.box2 ? 'Redraw logo frame' : 'Draw logo frame';
@@ -1717,6 +1741,7 @@ function textStatus() {
     (tiny ? `<span class="warn" title="Outlined in orange. Move or resize the frame so its edges land on pattern lines.">⚠ ${tiny} tiny shape${tiny > 1 ? 's' : ''}</span>` : '');
 }
 
+$('btnAddShapeText').onclick = () => { textMode = textMode === 'shape' ? null : 'shape'; textSel = null; render(); };
 $('btnDrawBox').onclick = () => { textMode = textMode === 'box' ? null : 'box'; textSel = null; render(); };
 $('btnDrawLogo').onclick = () => { textMode = textMode === 'box2' ? null : 'box2'; textSel = null; render(); };
 $('txtBrandWarn').onclick = e => { if (e.target.closest('[data-fixbrand]')) fixBrandColors(); };
@@ -1973,6 +1998,7 @@ const SHORTCUTS = [
   ]],
   ['Text tab', [
     ['Click', 'Put a headline in a shape'],
+    [kb('H'), 'Add text to a shape'],
     [kb('B') + ' / ' + kb('L'), 'Draw the text / logo frame'],
     ['Drag frame / handles', 'Move / resize a frame'],
     [kb('Alt') + ' + drag', 'Place a frame without snapping'],
@@ -2053,6 +2079,7 @@ document.addEventListener('keydown', e => {
   }
   if (activeTab === 3) {
     if ((e.key === 'Backspace' || e.key === 'Delete') && textSel && textSel.kind === 'box') { e.preventDefault(); $('btnBoxDelete').click(); return; }
+    if (e.key.toLowerCase() === 'h' && !e.altKey) { e.preventDefault(); $('btnAddShapeText').click(); return; }
     if (e.key.toLowerCase() === 'b' && !e.altKey) { e.preventDefault(); $('btnDrawBox').click(); return; }
     if (e.key.toLowerCase() === 'l' && !e.altKey) { e.preventDefault(); $('btnDrawLogo').click(); return; }
     return;
@@ -2152,7 +2179,7 @@ window.PatternStudio = {
   svg: () => toSVG({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes() }),
   pdf: ppi => toPDF({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes(), ppi: ppi || (S.unit === 'in' ? PT : CONVERT_PPI) }),
   setUnit,
-  randomizeColors, setStyle, selectTab, colorConflicts: () => { const c = colorConflicts(); return { tint: c.tint, same: c.same, repeat: c.repeat }; },
+  randomizeColors, setStyle, selectTab, colorConflicts: () => { const c = colorConflicts(); return { tint: c.tint, tintSoft: c.tintSoft, same: c.same, repeat: c.repeat, soft: [...c.soft], strong: [...c.strong] }; },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
   alignEdges: () => alignBest(), alignEdge, undo, redo, history: () => ({ steps: hist.list.length, at: hist.i }), fitHeight: () => fitNearest('y'), fitWidth: () => fitNearest('x'),
   stretchToEdges, rotations: () => allowedRotations(pattern()),

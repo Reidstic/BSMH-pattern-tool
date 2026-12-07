@@ -278,7 +278,7 @@ export function fillMissing(items, adj, colors, { style, fam, acc, pal }) {
 // Rule checks for the status bar: neighbours sharing a tint / colour, and
 // (harmony) a colour's 100 tint used more than once.
 export function conflicts(items, adj, colors, style) {
-  const tint = new Set(), same = new Set(), repeat = new Set();
+  const tint = new Set(), tintStrong = new Set(), same = new Set(), repeat = new Set();
   if (style === 'harmony') {
     const by = {};
     for (const it of items) { const k = colors[it.id]; if (k && tintOf(k) === 1) (by[k] = by[k] || []).push(it.id); }
@@ -287,8 +287,8 @@ export function conflicts(items, adj, colors, style) {
   for (const it of items) for (const nb of adj.get(it.id) || []) {
     const a = colors[it.id], b = colors[nb];
     if (!a || !b || style === 'gray') continue;
-    if (tintOf(a) === tintOf(b)) tint.add(it.id);
+    if (tintOf(a) === tintOf(b)) { tint.add(it.id); if (tintOf(a) === 1) tintStrong.add(it.id); }
     if (style === 'harmony' && famOf(a) === famOf(b)) same.add(it.id);
   }
-  return { tint, same, repeat };
+  return { tint, tintStrong, same, repeat };
 }
