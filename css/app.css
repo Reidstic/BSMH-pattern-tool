@@ -253,6 +253,11 @@ button.wide.primary:disabled { opacity: 1; }
 .mode button:hover { color: var(--ink); }
 .mode button[aria-checked="true"] { background: #fff; color: var(--blue); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 button.wide.active { background: var(--blue); border-color: var(--blue); color: #fff; }
+/* a button whose canvas step is running: it reads Cancel */
+button.mode-on, .btns button.mode-on, button.wide.mode-on { background: var(--blue300); border-color: var(--blue200); color: var(--blue); font-weight: 700; }
+button.mode-on:hover, .btns button.mode-on:hover, button.wide.mode-on:hover { background: #cbd6ec; border-color: var(--blue); }
+.hint.mode-hint { color: var(--ink); margin: 8px 0 0; }
+#btnChooseImage { margin-top: 10px; }
 
 /* ---- text tab ---- */
 #pane-text textarea, #pane-text input[type="text"] { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; line-height: 1.35; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; background: #fff; color: var(--ink); }
@@ -280,3 +285,4 @@ select.headlines { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px
 .brand-logo { height: 13px; margin-bottom: 30px; }
 .brand-logo svg { height: 100%; width: auto; display: block; }
 p.mini { font-size: 11px; font-weight: 700; color: var(--gray100); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 6px; }
+#btnAddPhoto { margin-top: 0; }

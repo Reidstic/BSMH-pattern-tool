@@ -417,7 +417,9 @@ function banner() {
   const b = $('banner');
   if (activeTab === 3 && !!textMode) {
     b.className = 'banner info'; b.hidden = false;
-    b.innerHTML = `<span><b>${textMode === 'box' ? 'Text frame' : 'Logo frame'}:</b> drag on the canvas to draw it. Edges snap to pattern lines; hold Alt to place freely.</span><button id="pkX">Cancel</button>`;
+    b.innerHTML = textMode === 'shape'
+      ? `<span><b>Headline in a shape:</b> click a white or 100-tint shape that’s big enough for a headline.</span><button id="pkX">Cancel</button>`
+      : `<span><b>${textMode === 'box' ? 'Text frame' : 'Logo frame'}:</b> drag on the canvas to draw it. Edges snap to pattern lines; hold Alt to place freely.</span><button id="pkX">Cancel</button>`;
     $('pkX').onclick = () => { textMode = null; render(); };
     return;
   }
@@ -1190,8 +1192,11 @@ function syncPhotoPanel() {
   const moving = adding && photoSel.some(id => photoOwners(placed).has(id));
   $('photoSelHint').hidden = !moving;
   $('photoSelHint').textContent = moving ? 'Shapes that already hold a photo will move to the new one.' : '';
-  $('btnAddPhoto').classList.toggle('active', adding);
-  $('btnAddPhoto').textContent = !adding ? 'Add photo' : n ? `Choose image for ${n > 1 ? `these ${n} shapes` : 'this shape'}…` : 'Click shapes…';
+  modeButton($('btnAddPhoto'), adding, 'Add photo');
+  modeHint($('photoModeHint'), adding && 'Click a shape. Click more touching shapes to spread one photo across them, then choose an image.');
+  $('btnChooseImage').hidden = !adding;
+  $('btnChooseImage').disabled = !n;
+  $('btnChooseImage').textContent = n ? `Choose image for ${n > 1 ? `these ${n} shapes` : 'this shape'}…` : 'Choose image…';
   if (act) {
     const x = placed.find(q => q.p.id === act.id), f = PH.FILES.get(act.fid);
     $('photoThumb').src = f ? f.url : '';
@@ -1205,10 +1210,10 @@ function syncPhotoPanel() {
     $('photoZoom').value = z;
     $('photoZoom').disabled = $('photoZoomNum').disabled = !x;
     $('btnFocus').disabled = !x;
-    $('btnFocus').classList.toggle('active', photoMode === 'focus');
+    modeHint($('focusModeHint'), photoMode === 'focus' && 'Click an important part of the photo, like a face.');
     const nf = (act.focus || []).length;
-    $('btnFocus').textContent = photoMode === 'focus' ? 'Click the photo…' : nf >= PH.MAX_FOCUS ? `${nf} of ${PH.MAX_FOCUS} focus points set` : nf ? `Add focus point (${nf} of ${PH.MAX_FOCUS})` : 'Set focus point';
-    $('btnFocus').disabled = !x || nf >= PH.MAX_FOCUS;
+    modeButton($('btnFocus'), photoMode === 'focus', nf >= PH.MAX_FOCUS ? `${nf} of ${PH.MAX_FOCUS} focus points set` : nf ? `Add focus point (${nf} of ${PH.MAX_FOCUS})` : 'Set focus point');
+    $('btnFocus').disabled = !x || (nf >= PH.MAX_FOCUS && photoMode !== 'focus');
     $('btnFocusClear').disabled = !nf;
     $('btnReframe').disabled = !x || !nf;
     if (x) {
@@ -1241,10 +1246,11 @@ function selectPhoto(id) {
 }
 
 $('btnAddPhoto').onclick = () => {
-  if (photoMode !== 'add') { photoMode = 'add'; photoSel = []; activePhoto = null; render(); return; }
-  if (photoSel.length) { replaceTarget = null; $('photoFile').click(); }
-  else { photoMode = null; render(); }
+  if (photoMode !== 'add') { photoMode = 'add'; photoSel = []; activePhoto = null; }
+  else { photoMode = null; photoSel = []; }
+  render();
 };
+$('btnChooseImage').onclick = () => { if (photoSel.length) { replaceTarget = null; $('photoFile').click(); } };
 $('btnPhotoReplace').onclick = () => { replaceTarget = activePhoto; $('photoFile').click(); };
 $('photoFile').onchange = e => {
   const file = e.target.files[0]; e.target.value = '';
@@ -1648,18 +1654,28 @@ function brandWarnHTML(lay) {
   return `<p class="hint warn-box">⚠ With the ${LG.BRANDS[b[0]]} logo, headlines should be ${TX.TEXT_COLORS[want].name}. ${mm.length} headline${mm.length > 1 ? 's use' : ' uses'} the other blue. <button type="button" class="linkbtn" data-fixbrand="1">Match all</button></p>`;
 }
 
+// Buttons that start a click-on-the-canvas step all work the same way: light
+// at rest; while the step runs the button reads "Cancel" (light blue) and the
+// instructions sit as plain text under the buttons.
+function modeButton(btn, on, label) {
+  btn.textContent = on ? 'Cancel' : label;
+  btn.classList.toggle('mode-on', on);
+  btn.setAttribute('aria-pressed', on);
+}
+function modeHint(el, text) { el.hidden = !text; el.textContent = text || ''; }
+
 function syncTextPanel() {
   if (activeTab !== 3) return;
   if (textSel && textSel.kind === 'box' && !S[textSel.which]) textSel = null;
   const lay = last.text || { shapes: [], box: null, box2: null };
-  $('btnAddShapeText').textContent = textMode === 'shape' ? 'Click a shape…' : 'Add text to a shape';
-  $('btnAddShapeText').classList.toggle('active', textMode === 'shape');
-  $('drawBoxHint').textContent = textMode === 'shape' ? 'Click a white or 100-tint shape that’s big enough for a headline. Esc to cancel.' : 'Drag to draw; edges snap to pattern lines (Alt places freely). Watch for tiny shapes outlined in orange.';
-  $('drawBoxHint').hidden = !textMode;
-  $('btnDrawBox').textContent = textMode === 'box' ? 'Drag on the canvas…' : S.box ? 'Redraw text frame' : 'Draw text frame';
-  $('btnDrawBox').classList.toggle('active', textMode === 'box');
-  $('btnDrawLogo').textContent = textMode === 'box2' ? 'Drag on the canvas…' : S.box2 ? 'Redraw logo frame' : 'Draw logo frame';
-  $('btnDrawLogo').classList.toggle('active', textMode === 'box2');
+  modeButton($('btnAddShapeText'), textMode === 'shape', 'Add text to a shape');
+  modeButton($('btnDrawBox'), textMode === 'box', S.box ? 'Redraw text frame' : 'Draw text frame');
+  modeButton($('btnDrawLogo'), textMode === 'box2', S.box2 ? 'Redraw logo frame' : 'Draw logo frame');
+  modeHint($('drawBoxHint'), textMode && {
+    shape: 'Click a white or 100-tint shape that’s big enough for a headline.',
+    box: 'Drag on the canvas to draw the text frame. Edges snap to pattern lines; hold Alt to place freely. Watch for tiny shapes outlined in orange.',
+    box2: 'Drag on the canvas to draw the logo frame. Edges snap to pattern lines; hold Alt to place freely.',
+  }[textMode]);
   $('txtShapeGroup').hidden = !(textSel && textSel.kind === 'shape');
   $('txtBoxGroup').hidden = !(textSel && textSel.kind === 'box');
   $('txtBrandWarn').innerHTML = brandWarnHTML(lay);

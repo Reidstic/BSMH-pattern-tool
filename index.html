@@ -149,7 +149,9 @@
         <section class="group" id="photoAddGroup">
           <h2>Add a photo</h2>
           <p class="hint" data-help>Press <b>Add photo</b>, then click a shape. Click more touching shapes to spread one photo across them. Then choose an image.</p>
-          <button id="btnAddPhoto" type="button" class="wide primary">Add photo</button>
+          <button id="btnAddPhoto" type="button" class="wide">Add photo</button>
+          <p class="hint mode-hint" id="photoModeHint" hidden></p>
+          <button id="btnChooseImage" type="button" class="wide primary" hidden disabled>Choose image…</button>
           <p class="hint warn" id="photoSelHint" hidden></p>
           <input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" hidden>
           <p class="hint" data-help>You can also drop an image file straight onto a shape. JPG, PNG or WebP.</p>
@@ -175,6 +177,7 @@
             <button type="button" id="btnReframe" title="Move the photo so every focus point sits well inside the shapes">Re-frame</button>
             <button type="button" id="btnFocusClear">Clear points</button>
           </div>
+          <p class="hint mode-hint" id="focusModeHint" hidden></p>
           <p class="hint" id="focusHint" data-help="focusHead">Click the most important parts of the photo, like faces (up to 3). The photo is framed so they sit well inside the shapes, and you're warned if a gap or edge gets too close.</p>
           <ul class="photo-warn" id="photoWarn"></ul>
           <div class="btns" style="margin-top:12px">
@@ -200,7 +203,7 @@
             <button type="button" id="btnDrawBox">Draw text frame</button>
             <button type="button" id="btnDrawLogo">Draw logo frame</button>
           </div>
-          <p class="hint" id="drawBoxHint" hidden>Drag to draw; edges snap to pattern lines (Alt places freely). Watch for tiny shapes outlined in orange.</p>
+          <p class="hint mode-hint" id="drawBoxHint" hidden>Drag to draw; edges snap to pattern lines (Alt places freely). Watch for tiny shapes outlined in orange.</p>
           <div id="txtBrandWarn"></div>
         </section>
 

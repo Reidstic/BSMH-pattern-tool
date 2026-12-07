@@ -17,6 +17,19 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.8] – 2026-12-07
+
+### Changed
+- **Canvas-step buttons all work the same way:** Add photo, Set focus point,
+  Add text to a shape, Draw text frame and Draw logo frame are light at rest.
+  While the step runs, the button reads **Cancel** (light blue) and the
+  instructions show as plain text under the buttons.
+- Adding a photo has its own **Choose image…** button, which turns on once a
+  shape is picked.
+
+### Fixed
+- The canvas banner for Add text to a shape described the logo frame.
+
 ## [0.4.7] – 2026-12-07
 
 ### Changed
