@@ -17,6 +17,15 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.5] – 2026-12-07
+
+### Changed
+- **Section descriptions moved into "?" pop-ups** beside each heading (Pattern
+  zone, Gap, Pattern size, Rotation, Alignment, Color style, Add a photo, Zoom,
+  Focus points, Add text). Click to open; click outside or press Esc to close.
+  Live status text (gap limits being hit, selections, fit warnings, export
+  details) stays on the panel.
+
 ## [0.4.4] – 2026-12-07
 
 ### Changed

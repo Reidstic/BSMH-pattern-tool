@@ -206,6 +206,20 @@ button.wide.primary:hover { background: #00287f; border-color: #00287f; }
 
 /* ---- photo tab ---- */
 .hint.top { margin: 0 0 10px; }
+.has-help { display: flex; align-items: center; gap: 6px; }
+.help-btn { width: 16px; height: 16px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: #fff;
+  color: var(--gray100); font: 700 10px/1 inherit; letter-spacing: 0; text-transform: none; cursor: pointer; flex: none;
+  display: inline-grid; place-items: center; }
+.help-btn:hover, .help-btn[aria-expanded="true"] { color: #fff; background: var(--blue, #0033A0); border-color: var(--blue, #0033A0); }
+.help-btn:focus-visible { outline: 2px solid var(--blue, #0033A0); outline-offset: 2px; }
+.group { position: relative; }
+.help-pop { position: absolute; left: 0; right: 0; z-index: 30; margin-top: -2px; padding: 10px 12px; background: #fff; border: 1px solid var(--line);
+  border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 20, 60, .12); }
+.help-pop::before { content: ''; position: absolute; top: -6px; left: var(--arrow, 24px); width: 10px; height: 10px; background: #fff;
+  border-left: 1px solid var(--line); border-top: 1px solid var(--line); transform: rotate(45deg); }
+.help-pop .hint { margin: 0; color: var(--ink); }
+.help-pop .hint + .hint { margin-top: 8px; }
+.help-pop .hint b { font-weight: 700; }
 h3.sub { font-size: 12px; font-weight: 700; margin: 16px 0 8px; }
 .photo-head { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
 .photo-head img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--gray300); flex: none; }

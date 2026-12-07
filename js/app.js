@@ -407,11 +407,11 @@ function zoneText() {
 function gapHint() {
   const el = $('gapHint'), lim = limitsOf(), g = gapOf();
   const capped = g !== S.gap;
-  el.className = 'hint' + (capped ? ' warn' : '');
+  el.className = 'hint warn';
+  el.hidden = !capped;
   const u = unitWord();
-  el.textContent = capped
-    ? `Using ${g} ${u}: this zone and pattern size allow ${lim.min}–${lim.max} ${u} (you set ${S.gap} ${u}). It returns to ${S.gap} ${u} when that fits again.`
-    : `Space between shapes and the outer margin; corners round to half the gap. ${lim.min}–${lim.max} ${u} at this zone size.`;
+  el.textContent = capped ? `Using ${g} ${u}: this zone and pattern size allow ${lim.min}–${lim.max} ${u} (you set ${S.gap} ${u}). It returns to ${S.gap} ${u} when that fits again.` : '';
+  $('gapHelp').textContent = `Space between shapes and the outer margin; corners round to half the gap. ${lim.min}–${lim.max} ${u} at this zone size.`;
 }
 
 function banner() {
@@ -2206,5 +2206,42 @@ buildPatternList();
 S.gap = clamp(Math.round(S.gap), 1, 1000);
 syncControls();
 if (!HAD_HASH) autoFit();
+// Section descriptions live in small "?" pop-ups beside each heading, so the
+// panel stays clean. Hints marked data-help move (live, so their text still
+// updates) into the pop-up of their section's heading, or the heading named.
+function initHelp() {
+  const groups = new Map();
+  document.querySelectorAll('[data-help]').forEach(el => {
+    const head = el.dataset.help ? $(el.dataset.help) : el.closest('section').querySelector('h2');
+    if (!groups.has(head)) groups.set(head, []);
+    groups.get(head).push(el);
+  });
+  let open = null;
+  const close = () => { if (!open) return; open.pop.hidden = true; open.btn.setAttribute('aria-expanded', 'false'); open = null; };
+  let n = 0;
+  for (const [head, els] of groups) {
+    const id = 'help' + (++n);
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'help-btn'; btn.textContent = '?';
+    btn.setAttribute('aria-label', 'About ' + head.textContent.trim().toLowerCase());
+    btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', id);
+    const pop = document.createElement('div');
+    pop.className = 'help-pop'; pop.id = id; pop.hidden = true; pop.setAttribute('role', 'note');
+    els.forEach(el => pop.appendChild(el));
+    head.classList.add('has-help');
+    head.appendChild(btn);
+    head.insertAdjacentElement('afterend', pop);
+    btn.onclick = e => {
+      e.stopPropagation();
+      const was = open && open.btn === btn;
+      close();
+      if (!was) { pop.style.setProperty('--arrow', (btn.offsetLeft + btn.offsetWidth / 2 - 5 - pop.offsetLeft) + 'px'); pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); open = { btn, pop }; }
+    };
+  }
+  document.addEventListener('pointerdown', e => { if (open && !open.pop.contains(e.target) && e.target !== open.btn) close(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && open) { close(); e.stopPropagation(); } }, true);
+  document.querySelectorAll('[role=tab]').forEach(t => t.addEventListener('click', close));
+}
+initHelp();
 render();
 commit();

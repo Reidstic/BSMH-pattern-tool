@@ -46,7 +46,7 @@
 
         <section class="group">
           <h2>Pattern zone</h2>
-          <p class="hint top" id="unitHint"></p>
+          <p class="hint" id="unitHint" data-help></p>
           <label class="field">
             <span>Preset</span>
             <select id="preset"></select>
@@ -64,7 +64,8 @@
             <input type="number" id="gapNum" min="1" max="1000" step="1" aria-label="Gap in pixels">
             <span class="unit" id="gapUnit">px</span>
           </div>
-          <p class="hint" id="gapHint"></p>
+          <p class="hint" id="gapHelp" data-help></p>
+          <p class="hint" id="gapHint" hidden></p>
         </section>
 
         <section class="group">
@@ -74,20 +75,20 @@
             <input type="number" id="sizeNum" min="10" max="2000" step="1" aria-label="Pattern size in percent">
             <span class="unit">%</span>
           </div>
-          <p class="hint">100% is a chunky starting size for each pattern. Scroll on the preview to resize.</p>
+          <p class="hint" data-help>100% is a chunky starting size for each pattern. Scroll on the preview to resize.</p>
         </section>
 
         <section class="group">
-          <h2>Rotation</h2>
+          <h2 id="rotHead">Rotation</h2>
           <div class="dial-wrap">
             <svg class="dial" id="dial" viewBox="0 0 160 160" role="slider" tabindex="0" aria-label="Rotation" aria-valuemin="0" aria-valuemax="359"></svg>
-            <p class="hint" id="rotHint"></p>
+            <p class="hint" id="rotHint" data-help="rotHead"></p>
           </div>
         </section>
 
         <section class="group">
-          <h2>Alignment</h2>
-          <p class="hint top">Drag to move; lines snap to the edges. Shift locks the direction.</p>
+          <h2 id="alignHead">Alignment</h2>
+          <p class="hint" data-help><b>Drag</b> the preview to move the pattern; lines snap to the edges. Shift locks the direction.</p>
           <div class="align-grid">
             <div class="dpad" role="group" aria-label="Align to one edge">
               <button type="button" class="dp up" data-edge="T" title="Move the pattern so the line nearest the top edge meets it" aria-label="Align top edge"><svg viewBox="0 0 20 20"><path d="M4 3h12M10 17V7M6 11l4-4 4 4"/></svg></button>
@@ -103,19 +104,19 @@
               <button id="btnCenterShape" type="button" title="Pick a shape to centre the crop on">Center on shape…</button>
             </div>
           </div>
-          <p class="hint">Arrows (or arrow keys) snap the nearest line to that edge. Fit buttons resize slightly to meet both edges.</p>
+          <p class="hint" data-help="alignHead"><b>Arrows</b> (or arrow keys) snap the nearest line to that edge. <b>Fit</b> buttons resize slightly to meet both edges.</p>
 
           <button id="btnAlign" type="button" class="wide" title="Line up as many edges as possible">Align nearest edges</button>
-          <p class="hint">Moves, and resizes up to ~15% if that lines up more edges.</p>
+          <p class="hint" data-help="alignHead"><b>Align nearest edges</b> moves the pattern, and resizes it up to ~15% if that lines up more edges.</p>
           <button id="btnStretch" type="button" class="wide" disabled>Stretch to 4th edge</button>
-          <p class="hint">When 3 edges line up, stretches the pattern (up to 10%) so the nearest line meets the 4th.</p>
+          <p class="hint" data-help="alignHead"><b>Stretch to 4th edge</b> works once 3 edges line up: it stretches the pattern (up to 10%) so the nearest line meets the 4th.</p>
 
         </section>
       </div>
 
       <div class="pane" id="pane-color" role="tabpanel" aria-labelledby="tab-color" hidden>
         <section class="group">
-          <h2>Color style</h2>
+          <h2 id="styleHead">Color style</h2>
           <div class="styles" id="styleList" role="radiogroup" aria-label="Color style"></div>
         </section>
 
@@ -126,7 +127,7 @@
 
         <section class="group" id="randomGroup">
           <button id="btnRandom" type="button" class="wide primary">Randomize colors</button>
-          <p class="hint" id="randomHint">Follows the brand rules: strong 100 tints sparingly, 200 and 300 tints in near-equal parts, and no matching tints side by side.</p>
+          <p class="hint" id="randomHint" data-help="styleHead">Follows the brand rules: strong 100 tints sparingly, 200 and 300 tints in near-equal parts, and no matching tints side by side.</p>
           <label class="check"><input type="checkbox" id="showConflicts" checked> Outline shapes that break a color rule</label>
         </section>
 
@@ -146,7 +147,7 @@
           <p class="hint top" id="photoSelHint"></p>
           <button id="btnAddPhoto" type="button" class="wide primary">Add photo…</button>
           <input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" hidden>
-          <p class="hint">Or drop an image file onto a shape. JPG, PNG or WebP.</p>
+          <p class="hint" data-help>You can also drop an image file onto a shape. JPG, PNG or WebP.</p>
         </section>
 
         <section class="group" id="photoEditGroup" hidden>
@@ -155,21 +156,21 @@
             <img id="photoThumb" alt="">
             <div><b id="photoName"></b><span id="photoMeta"></span></div>
           </div>
-          <h3 class="sub" style="margin-top:0">Zoom</h3>
+          <h3 class="sub" style="margin-top:0" id="zoomHead">Zoom</h3>
           <div class="slider-row">
             <input type="range" id="photoZoom" min="100" max="400" step="1" aria-label="Zoom">
             <input type="number" id="photoZoomNum" min="100" max="400" step="1" aria-label="Zoom in percent">
             <span class="unit">%</span>
           </div>
-          <p class="hint">Drag the photo to move it. Scroll over it to zoom. It always fills its shapes.</p>
+          <p class="hint" data-help="zoomHead">Drag the photo to move it. Scroll over it to zoom. It always fills its shapes.</p>
           <p class="hint res" id="photoRes"></p>
-          <h3 class="sub">Focus points</h3>
+          <h3 class="sub" id="focusHead">Focus points</h3>
           <button type="button" id="btnFocus" class="wide" style="margin-top:0">Set focus point</button>
           <div class="btns" style="margin-top:6px">
             <button type="button" id="btnReframe" title="Move the photo so every focus point sits well inside the shapes">Re-frame</button>
             <button type="button" id="btnFocusClear">Clear points</button>
           </div>
-          <p class="hint" id="focusHint">Click the most important parts of the photo, like faces (up to 3). The photo is framed so they sit well inside the shapes, and you're warned if a gap or edge gets too close.</p>
+          <p class="hint" id="focusHint" data-help="focusHead">Click the most important parts of the photo, like faces (up to 3). The photo is framed so they sit well inside the shapes, and you're warned if a gap or edge gets too close.</p>
           <ul class="photo-warn" id="photoWarn"></ul>
           <div class="btns" style="margin-top:12px">
             <button type="button" id="btnPhotoShapes">Change shapes</button>
@@ -188,7 +189,7 @@
       <div class="pane" id="pane-text" role="tabpanel" aria-labelledby="tab-text" hidden>
         <section class="group" id="txtIntro">
           <h2>Add text</h2>
-          <p class="hint top">Put a headline in a shape, or draw a frame for a label, headline, lead, body text and logo. A second frame can hold just a logo.</p>
+          <p class="hint" data-help>Put a headline in a shape, or draw a frame for a label, headline, lead, body text and logo. A second frame can hold just a logo.</p>
           <div class="btns stack">
             <button type="button" id="btnAddShapeText">Add text to a shape</button>
             <button type="button" id="btnDrawBox">Draw text frame</button>
