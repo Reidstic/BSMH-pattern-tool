@@ -104,6 +104,7 @@ TABS.forEach((t, i) => { t.onclick = () => selectTab(i); });
 
 // ---------------- pattern list ----------------
 $('version').textContent = 'v' + VERSION;
+$('brandLogo').innerHTML = (() => { const z = LG.logoSize('bsmh', 's'); return `<svg viewBox="0 0 ${z.w} ${z.h}" aria-hidden="true">${LG.logoItems('bsmh', 's', 0, 0, z.w, false).map(i => `<path d="${i.d}" fill="${i.fill.hex}"${i.evenodd ? ' fill-rule="evenodd"' : ''}/>`).join('')}</svg>`; })();
 
 // Swatches: a few big shapes, lined up with the swatch edges. Try a range of
 // sizes and keep the crop with the fewest tiny bits at the edges.
@@ -224,9 +225,7 @@ function drawDial() {
   dial.innerHTML = h;
   dial.setAttribute('aria-valuenow', S.rotation);
   dial.setAttribute('aria-valuetext', S.rotation + ' degrees');
-  $('rotHint').textContent = sym < 360
-    ? `Pattern ${String(S.n).padStart(2, '0')} looks the same turned ${sym}°, so only ${rots.length} distinct angles are offered.`
-    : `${rots.length} angles that keep the pattern's lines on the grid.`;
+  $('rotHint').textContent = 'Only angles that keep the lines on the grid. Turns that look identical are skipped.';
 }
 function rotationFromPointer(e) {
   const r = dial.getBoundingClientRect();
@@ -260,12 +259,20 @@ function setRotation(a) {
 // ---------------- position buttons ----------------
 $('btnCenter').onclick = () => { setState({ ox: pattern().anchor[0], oy: pattern().anchor[1] }); alignEdges(true, 0.03); };
 $('btnAlign').onclick = () => alignBest();
+$('btnStretch').onclick = () => stretchFourth();
 $('btnFitH').onclick = () => fitNearest('y');
 $('btnFitW').onclick = () => fitNearest('x');
 $('btnShapes').onclick = () => (pick && pick.mode === 'fit' ? exitPick() : enterPick('fit'));
 $('btnCenterShape').onclick = () => (pick && pick.mode === 'center' ? exitPick() : enterPick('center'));
 document.querySelectorAll('.dp[data-edge]').forEach(b => { b.onclick = () => alignEdge(b.dataset.edge); });
 
+function syncStretch() {
+  const p = activeTab === 0 ? stretchPlan() : null;
+  const b = $('btnStretch');
+  b.disabled = !p;
+  b.textContent = p ? `Stretch to ${p.edge} edge (${p.pct > 0 ? '+' : ''}${p.pct.toFixed(1)}% ${p.axis === 'x' ? 'wide' : 'tall'})` : isStretched() ? 'Stretched to 4th edge' : 'Stretch to 4th edge';
+  b.title = p ? '' : isStretched() ? 'Moving, resizing or rotating removes the stretch.' : 'Available when exactly 3 edges line up and a line sits within 6% of the 4th.';
+}
 function syncControls() {
   document.querySelectorAll('#patternList button').forEach(b => b.setAttribute('aria-checked', +b.dataset.n === S.n));
   $('patternName').textContent = `Pattern ${String(S.n).padStart(2, '0')} · ${pattern().name}`;
@@ -358,6 +365,7 @@ function render() {
   stage.classList.toggle('drawing-box', activeTab === 3 && !!textMode);
   stage.classList.toggle('photo-focus', activeTab === 2 && photoMode === 'focus');
   status(res);
+  if (activeTab === 0) syncStretch();
   syncColorPanel();
   syncPhotoPanel();
   syncTextPanel();
@@ -625,6 +633,35 @@ function stretchToEdges() {
   const dx = m[0] - (cx + (px.a - cx) * rx), dy = m[1] - (cy + (py.a - cy) * ry);
   const next = { ...S, size, sx, sy };
   setState({ size, sx, sy, ...shifted(next, dx, dy) });
+}
+
+// Stretch to the 4th edge: when three edges line up, stretch along the open
+// axis (anchored at the opposite, aligned edge) so the nearest line — just
+// inside or just outside — meets the 4th edge. Limited to STRETCH_LIMIT.
+const STRETCH_LIMIT = 0.10;
+function stretchPlan(st = S) {
+  if (isStretched(st)) return null;
+  const e = edgeState(st);
+  if (e.T + e.B + e.L + e.R !== 3) return null;
+  const m = maskOf(st), L = linesAround(st, 0.3);
+  const [axis, fixed, free, edge] = !e.R ? ['x', m[0], m[2], 'right'] : !e.L ? ['x', m[2], m[0], 'left'] : !e.B ? ['y', m[1], m[3], 'bottom'] : ['y', m[3], m[1], 'top'];
+  let best = null;
+  for (const v of (axis === 'x' ? snapX(L) : snapY(L))) {
+    if ((v - fixed) * (free - fixed) <= 1e-9) continue;
+    const r = (free - fixed) / (v - fixed);
+    if (Math.abs(r - 1) > STRETCH_LIMIT || Math.abs(r - 1) < 1e-6) continue;
+    if (!best || Math.abs(r - 1) < Math.abs(best - 1)) best = r;
+  }
+  if (!best) return null;
+  const c = axis === 'x' ? st.W / 2 : st.H / 2;
+  const sx = axis === 'x' ? best : 1, sy = axis === 'y' ? best : 1;
+  const d = fixed - (c + (fixed - c) * best);
+  return { patch: { sx, sy, ...shifted({ ...st, sx, sy }, axis === 'x' ? d : 0, axis === 'y' ? d : 0) }, pct: (best - 1) * 100, edge, axis };
+}
+function stretchFourth() {
+  const p = stretchPlan();
+  if (!p) { flash('Line up 3 edges first (Align nearest edges). The 4th needs a line within 10%.'); return; }
+  setState(p.patch);
 }
 
 // Fit buttons: resize slightly so the lines nearest the two edges meet them.
@@ -2099,6 +2136,7 @@ window.PatternStudio = {
   stretchToEdges, rotations: () => allowedRotations(pattern()),
   pickShapes: ids => { pick = { mode: 'fit', ids: ids.slice(0, 2) }; render(); }, fitShapes, centerOnShape,
   shapesInFrame: () => last.res.shapes.map(s => s.id),
+  stretchPlan: () => stretchPlan(),
   segmentsInFrame: () => [...new Set(last.res.segments.map(s => s.shapeId))],
   exportBlob,
   addPhoto: async (blob, shapes, name = 'photo.jpg') => addPhotoFile(new File([blob], name, { type: blob.type || 'image/jpeg' }), shapes),

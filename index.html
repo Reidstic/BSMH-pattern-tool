@@ -13,8 +13,9 @@
     <aside class="panel">
       <div class="panel-head">
         <header class="brand">
+          <div class="brand-logo" id="brandLogo" role="img" aria-label="Bon Secours Mercy Health"></div>
           <h1>Pattern Studio</h1>
-          <p class="sub">BSMH Associate Brand <span class="ver" id="version"></span></p>
+          <p class="sub">Associate Brand <span class="ver" id="version"></span></p>
           <div class="toolbar" role="toolbar" aria-label="History and help">
             <button type="button" class="tb" id="btnUndo" title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M7 5L3 9l4 4"/><path d="M3 9h9a5 5 0 0 1 0 10h-2"/></svg></button>
             <button type="button" class="tb" id="btnRedo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="M13 5l4 4-4 4"/><path d="M17 9H8a5 5 0 0 0 0 10h2"/></svg></button>
@@ -86,8 +87,7 @@
 
         <section class="group">
           <h2>Alignment</h2>
-          <p class="hint">Drag the preview to move the pattern; pattern lines snap to the edges as you go. Hold Shift to lock the direction. Arrow keys line the nearest pattern line up with that edge, like the arrows below.</p>
-
+          <p class="hint top">Drag to move; lines snap to the edges. Shift locks the direction.</p>
           <div class="align-grid">
             <div class="dpad" role="group" aria-label="Align to one edge">
               <button type="button" class="dp up" data-edge="T" title="Move the pattern so the line nearest the top edge meets it" aria-label="Align top edge"><svg viewBox="0 0 20 20"><path d="M4 3h12M10 17V7M6 11l4-4 4 4"/></svg></button>
@@ -103,10 +103,12 @@
               <button id="btnCenterShape" type="button" title="Pick a shape to centre the crop on">Center on shape…</button>
             </div>
           </div>
-          <p class="hint">Arrows line the nearest pattern line up with that edge. The centre button centres the pattern's main shape. The fit buttons resize slightly so lines meet both opposite edges.</p>
+          <p class="hint">Arrows (or arrow keys) snap the nearest line to that edge. Fit buttons resize slightly to meet both edges.</p>
 
           <button id="btnAlign" type="button" class="wide" title="Line up as many edges as possible">Align nearest edges</button>
-          <p class="hint">Lines up as many edges as it can using the lines already nearest them. It moves the pattern and, if that gets more edges to line up, resizes it slightly (never more than about 15%). It never stretches.</p>
+          <p class="hint">Moves, and resizes up to ~15% if that lines up more edges.</p>
+          <button id="btnStretch" type="button" class="wide" disabled>Stretch to 4th edge</button>
+          <p class="hint">When 3 edges line up, stretches the pattern (up to 10%) so the nearest line meets the 4th.</p>
 
         </section>
       </div>
@@ -191,7 +193,7 @@
             <button type="button" id="btnDrawBox">Draw text frame</button>
             <button type="button" id="btnDrawLogo">Draw logo frame</button>
           </div>
-          <p class="hint" id="drawBoxHint">Drag on the canvas. Edges snap to pattern lines (hold Alt to place freely). Frames cut the pattern like any shape; watch for tiny shapes outlined in orange.</p>
+          <p class="hint" id="drawBoxHint">Drag to draw; edges snap to pattern lines (Alt places freely). Watch for tiny shapes outlined in orange.</p>
           <div id="txtBrandWarn"></div>
         </section>
 
@@ -246,9 +248,11 @@
           <div id="boxFields"></div>
           </div>
           <h3 class="sub">Logo</h3>
-          <div class="chips" id="logoBrand" role="radiogroup" aria-label="Logo"></div>
+          <p class="mini">Brand</p>
+          <div class="chips" id="logoBrand" role="radiogroup" aria-label="Logo brand"></div>
           <div id="logoOpts">
-            <div class="chips" id="logoLockup" role="radiogroup" aria-label="Logo layout" style="margin-top:8px"></div>
+            <p class="mini">Type</p>
+            <div class="chips" id="logoLockup" role="radiogroup" aria-label="Logo type"></div>
             <h3 class="sub">Logo width</h3>
             <div class="slider-row">
               <input type="range" id="logoWidth" min="10" max="2000" step="1" aria-label="Logo width">

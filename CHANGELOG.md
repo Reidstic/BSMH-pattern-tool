@@ -17,6 +17,25 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.2] – 2026-12-07
+
+### Added
+- **Stretch to 4th edge** is back, with a new method. It's available when
+  exactly three edges line up (e.g. after Align nearest edges): it stretches
+  along the open axis, anchored at the opposite edge, so the nearest line
+  (inside or outside) meets the 4th edge. Limit 10%; the button shows the
+  amount. Moving, resizing or rotating removes it.
+- BSMH logo in the panel header.
+
+### Changed
+- Shorter hints in the Alignment section and on the Text tab; the rotation
+  hint is the same for every pattern.
+- Logo choices are grouped as Brand and Type.
+
+### Fixed
+- The tab bar no longer scrolls vertically; it scrolls sideways (without a
+  visible scrollbar) if tabs overflow.
+
 ## [0.4.1] – 2026-12-04
 
 ### Added

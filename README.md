@@ -43,6 +43,8 @@ There are four styles, as in the guidelines (§3.7):
 
 **Randomize** follows the tint and color rules in `js/color.js`. Click shapes to pick colors by hand; hand-picked colors survive Randomize. Neighbours that break the rules are outlined in orange.
 
+- **Stretch to 4th edge:** when exactly three edges line up, stretches the pattern along the open axis (up to 10%, anchored at the opposite edge) so the nearest line meets the 4th edge. Moving, resizing or rotating removes the stretch.
+
 ## Photo
 
 - Click a shape, or Shift-click touching shapes, then **Add photo…** (or drop an image file onto a shape). One photo can only cover shapes that touch each other.
