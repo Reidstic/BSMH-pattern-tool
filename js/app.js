@@ -64,7 +64,7 @@ const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
 // Photos are kept in this browser (too big for the link). A photo placed on a
 // different pattern than the one in the link waits, unplaced, in the list.
-S.photos = PH.loadMeta().map(p => (p.n === S.n ? p : { ...p, shapes: [] }));
+S.photos = PH.loadMeta().map(p => (p.frame || p.n === S.n ? p : { ...p, shapes: [] }));
 
 const $ = id => document.getElementById(id);
 const stage = $('stage'), view = $('view');
@@ -77,7 +77,15 @@ const scaleOf = st => BASE[st.n] * (st.size / 100) * Math.min(st.W, st.H) / 1080
 const rawEngine = st => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy, stretchX: st.sx, stretchY: st.sy });
 const limitsOf = (st = S) => gapLimits(rawEngine(st));
 const gapOf = (st = S) => { const L = limitsOf(st); return clamp(st.gap, L.min, L.max); };
-const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st), boxes: [st.box, st.box2].map(b => (b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null)) });
+const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st),
+  boxes: [st.box, st.box2, ...photoFrameRects(st)].map(b => (b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null)) });
+// Photo frames: rectangles drawn on the Photo tab. Each one cuts the pattern
+// like a text frame and holds one photo. The frame being drawn (before its
+// image is chosen) is `pendingFrame`.
+let pendingFrame = null;
+const framedPhotos = (st = S) => (st.photos || []).filter(p => p.frame);
+const photoFrameRects = (st = S) => [...framedPhotos(st).map(p => p.frame), ...(pendingFrame ? [pendingFrame] : [])];
+const frameSid = pid => 'f:' + pid;
 const isStretched = (st = S) => Math.abs(st.sx - 1) > 1e-6 || Math.abs(st.sy - 1) > 1e-6;
 
 let viewFit = { v: 1, x0: 0, y0: 0 };
@@ -93,7 +101,7 @@ function selectTab(i) {
   if (!t) return;
   activeTab = i;
   if (i !== 0) exitPick();
-  if (i !== 2) { photoMode = null; }
+  if (i !== 2) cancelPhotoMode();
   if (i !== 3) { textMode = null; }
   requestAnimationFrame(render);
   TABS.forEach(x => {
@@ -181,6 +189,7 @@ function setUnit(unit) {
   if (S.box) patch.box = { ...S.box, x: S.box.x * fx, y: S.box.y * fy, w: S.box.w * fx, h: S.box.h * fy, size: Math.max(1, Math.round(S.box.size * f)), logo: scaleLogo(S.box.logo) };
   if (S.box2) patch.box2 = { ...S.box2, x: S.box2.x * fx, y: S.box2.y * fy, w: S.box2.w * fx, h: S.box2.h * fy, logo: scaleLogo(S.box2.logo) };
   if (S.texts.length) patch.texts = S.texts.map(t => ({ ...t, size: Math.max(1, Math.round(t.size * f)) }));
+  if (framedPhotos().length) patch.photos = S.photos.map(p => (p.frame ? { ...p, frame: { x: p.frame.x * fx, y: p.frame.y * fy, w: p.frame.w * fx, h: p.frame.h * fy } } : p));
   // switching back and forth without touching anything returns the same gap
   // and zone (whole points/pixels would otherwise drift, e.g. 10 px → 2 pt → 8 px)
   if (unitMemo && unitMemo.to === S.unit && unitMemo.after === JSON.stringify([S.W, S.H, S.gap])) {
@@ -335,6 +344,9 @@ function render() {
   html += '<g>' + res.segments.map(s => owner.has(s.shapeId)
     ? `<path data-sid="${s.shapeId}" data-photo="${owner.get(s.shapeId)}" d="${s.d}" fill="none" pointer-events="all"/>`
     : `<path data-sid="${s.shapeId}"${hasText.has(s.shapeId) ? ' data-hastext="1"' : ''} d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
+  for (const fs of frameSegs(res)) html += `<path data-sid="${fs.shapeId}" data-photo="${fs.frame}" d="${fs.d}" fill="${owner.has(fs.shapeId) ? 'none' : COL.colorHex('W')}" pointer-events="all"/>`;
+  const pend = pendingFrame && res.boxes && res.boxes[2 + framedPhotos().length];
+  if (pend) html += `<path d="${pend.d}" fill="#E6E7E8" stroke="#0033A0" stroke-width="${2 * px}" stroke-dasharray="${6 * px} ${4 * px}" pointer-events="none"/>`;
   html += photoLayer(placed);
   const lay = textLayout(res, colorOf, owner);
   last.text = lay;
@@ -368,6 +380,7 @@ function render() {
   stage.classList.toggle('texting', activeTab === 3);
   stage.classList.toggle('drawing-box', activeTab === 3 && (textMode === 'box' || textMode === 'box2'));
   stage.classList.toggle('picking-shape', activeTab === 3 && textMode === 'shape');
+  stage.classList.toggle('drawing-pframe', activeTab === 2 && photoMode === 'frame');
   stage.classList.toggle('photo-focus', activeTab === 2 && photoMode === 'focus');
   status(res);
   if (activeTab === 0) syncStretch();
@@ -418,7 +431,7 @@ function banner() {
   if (activeTab === 3 && !!textMode) {
     b.className = 'banner info'; b.hidden = false;
     b.innerHTML = textMode === 'shape'
-      ? `<span><b>Headline in a shape:</b> click a white or 100-tint shape that’s big enough for a headline.</span><button id="pkX">Cancel</button>`
+      ? `<span><b>Headline in a shape:</b> click a shape that’s big enough for a headline.</span><button id="pkX">Cancel</button>`
       : `<span><b>${textMode === 'box' ? 'Text frame' : 'Logo frame'}:</b> drag on the canvas to draw it. Edges snap to pattern lines; hold Alt to place freely.</span><button id="pkX">Cancel</button>`;
     $('pkX').onclick = () => { textMode = null; render(); };
     return;
@@ -435,7 +448,22 @@ function banner() {
     b.innerHTML = `<span><b>New photo:</b> click a shape. Click more touching shapes to spread one photo across them (${n} selected).</span>` +
       `<button class="primary" id="pkA" ${n ? '' : 'disabled'}>Choose image…</button><button id="pkX">Cancel</button>`;
     $('pkA').onclick = () => { replaceTarget = null; $('photoFile').click(); };
-    $('pkX').onclick = () => { photoMode = null; photoSel = []; render(); };
+    $('pkX').onclick = () => { cancelPhotoMode(); render(); };
+    return;
+  }
+  if (activeTab === 2 && (photoMode === 'frame' || photoMode === 'frameImage')) {
+    if (photoMode === 'frame' && redrawFrame) {
+      b.className = 'banner info'; b.hidden = false;
+      b.innerHTML = `<span><b>Redraw frame:</b> drag on the canvas to draw the photo’s new frame. Edges snap to pattern lines; hold Alt to place freely.</span><button id="pkX">Cancel</button>`;
+      $('pkX').onclick = () => { cancelPhotoMode(); render(); };
+      return;
+    }
+    b.className = 'banner info'; b.hidden = false;
+    b.innerHTML = photoMode === 'frame'
+      ? `<span><b>Photo frame:</b> drag on the canvas to draw it. Edges snap to pattern lines; hold Alt to place freely.</span><button id="pkX">Cancel</button>`
+      : `<span><b>Photo frame:</b> choose an image for it.</span><button class="primary" id="pkA">Choose image…</button><button id="pkX">Cancel</button>`;
+    if ($('pkA')) $('pkA').onclick = () => { replaceTarget = null; $('photoFile').click(); };
+    $('pkX').onclick = () => { cancelPhotoMode(); render(); };
     return;
   }
   if (activeTab === 2 && photoMode === 'shapes') {
@@ -769,7 +797,7 @@ function drawHover(id) {
   }
   const skip = pick ? pick.ids : activeTab === 1 ? colorSel : photoSel;
   // outline the finished (offset + rounded) shape, every visible piece of it
-  const segs = picking ? last.res.segments.filter(s => ids.includes(s.shapeId) && !skip.includes(s.shapeId)) : [];
+  const segs = picking ? (activeTab === 2 ? photoSegs(last.res) : last.res.segments).filter(s => ids.includes(s.shapeId) && !skip.includes(s.shapeId)) : [];
   layer.innerHTML = segs.map(s => `<path d="${s.d}"/>`).join('');
 }
 
@@ -1027,13 +1055,28 @@ $('showConflicts').onchange = e => { UI.conflicts = e.target.checked; saveUI(); 
 // ---------------- photos ----------------
 let photoSel = [];          // shape ids selected on the Photo tab
 let activePhoto = null;     // id of the photo being edited
-let photoMode = null;       // null | 'add' (choosing shapes for a new photo) | 'focus' (next click sets the focus point) | 'shapes' (choosing its shapes)
+let photoMode = null;       // null | 'add' (choosing shapes for a new photo) | 'frame' (drawing a photo frame) | 'frameImage' (frame drawn, waiting for its image) | 'focus' (next click sets the focus point) | 'shapes' (choosing its shapes)
+let redrawFrame = null;     // photo id whose frame is being redrawn
+function cancelPhotoMode() {
+  if (photoMode === 'frame' && redrawFrame) redrawFrame = null;
+  photoMode = null; photoSel = []; pendingFrame = null;
+}
 let replaceTarget = null;   // photo id when the file picker is replacing an image
 
 // Placed photos for this render: [{ p, pl }] (pl from PH.place)
-function photoPlacements(res) {
+// The frames' rounded rectangles, as segments a photo can fill.
+function frameSegs(res) {
   const out = [];
-  for (const p of S.photos) { const pl = PH.place(p, res.segments); if (pl) out.push({ p, pl }); }
+  framedPhotos().forEach((p, i) => {
+    const b = res.boxes && res.boxes[2 + i];
+    if (b) out.push({ id: frameSid(p.id), shapeId: frameSid(p.id), poly: b.poly, d: b.d, rect: b.rect, frame: p.id });
+  });
+  return out;
+}
+const photoSegs = res => { const f = frameSegs(res); return f.length ? [...res.segments, ...f] : res.segments; };
+function photoPlacements(res) {
+  const out = [], segs = photoSegs(res);
+  for (const p of S.photos) { const pl = PH.place(p, segs); if (pl) out.push({ p, pl }); }
   return out;
 }
 function photoOwners(placed) {
@@ -1070,6 +1113,8 @@ function photoOverlay(placed, px) {
   const act = placed.find(x => x.p.id === activePhoto);
   if (act && photoMode !== 'shapes') {
     h += `<g fill="none" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none">` + act.pl.segs.map(sg => `<path d="${sg.d}"/>`).join('') + '</g>';
+    const fs = act.p.frame && act.pl.segs[0] && act.pl.segs[0].rect;
+    if (fs && !drag && photoMode !== 'focus') h += frameHandles(fs, px, `data-pframe="${act.p.id}"`);
     const pts = act.p.focus || [], cks = PH.checks(act.p, act.pl, S.unit);
     pts.forEach(([fx, fy], i) => {
       const x = act.pl.X + fx * act.pl.w, y = act.pl.Y + fy * act.pl.h, r = 11 * px;
@@ -1105,7 +1150,7 @@ function togglePhotoShape(id) {
 // Shapes taken by a new or changed photo are freed from any other photo.
 const freeShapes = (photos, ids, except) => photos.map(p => (p.id === except ? p : { ...p, shapes: p.shapes.filter(s => !ids.includes(s)) }));
 
-async function addPhotoFile(file, shapes, replaceId = null) {
+async function addPhotoFile(file, shapes, replaceId = null, frame = null) {
   if (!file || !/^image\//.test(file.type || 'image/')) { flash('That file isn’t an image. Use JPG, PNG or WebP.'); return; }
   let fid;
   try { fid = await PH.addFile(file); } catch { flash('Couldn’t read that image here. Use JPG, PNG or WebP.'); return; }
@@ -1116,7 +1161,7 @@ async function addPhotoFile(file, shapes, replaceId = null) {
   } else {
     const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     const photos = freeShapes(S.photos, shapes, null);
-    photos.push({ id, n: S.n, shapes: [...shapes], ...fresh });
+    photos.push(frame ? { id, n: S.n, frame, shapes: [frameSid(id)], ...fresh } : { id, n: S.n, shapes: [...shapes], ...fresh });
     activePhoto = id; photoSel = []; photoMode = null;
     setState({ photos });
   }
@@ -1150,7 +1195,7 @@ function setPhotoZoom(id, zoom, around = null) {
   // keep the photo point under `around` (default: the anchor) where it is
   const pt = around || x.pl.A;
   const u = (pt[0] - x.pl.X) / x.pl.w, v = (pt[1] - x.pl.Y) / x.pl.h;
-  const nxt = PH.place({ ...p, zoom }, last.res.segments);
+  const nxt = PH.place({ ...p, zoom }, photoSegs(last.res));
   const a = PH.anchorFor(nxt, pt[0] - u * nxt.w, pt[1] - v * nxt.h);
   updatePhoto(id, { zoom, ...a }, { hash: false });
 }
@@ -1163,17 +1208,18 @@ function setFocusAt(id, zx, zy) {
   photoMode = null;
   const focus = [...(x.p.focus || []), [fx, fy]].slice(-PH.MAX_FOCUS);
   // frame the photo so every focus point sits well inside the shapes
-  const a = PH.frame({ ...x.p, focus }, last.res.segments);
+  const a = PH.frame({ ...x.p, focus }, photoSegs(last.res));
   updatePhoto(id, { focus, ...(a || {}) });
 }
 
 function photoStatus() {
   const placed = last.photos || [];
-  const nShapes = placed.reduce((a, x) => a + x.pl.segs.length, 0);
+  const nShapes = placed.reduce((a, x) => a + (x.p.frame ? 0 : x.pl.segs.length), 0);
+  const nFrames = placed.filter(x => x.p.frame).length;
   const warn = placed.flatMap(x => PH.checks(x.p, x.pl, S.unit).filter(c => c.kind !== 'nofocus'));
   const unplaced = S.photos.length - placed.length;
   $('status').innerHTML =
-    `<span><b>${placed.length}</b> photo${placed.length === 1 ? '' : 's'} in <b>${nShapes}</b> shape${nShapes === 1 ? '' : 's'}</span>` +
+    `<span><b>${placed.length}</b> photo${placed.length === 1 ? '' : 's'}${placed.length ? ' in ' + [nShapes && `<b>${nShapes}</b> shape${nShapes === 1 ? '' : 's'}`, nFrames && `<b>${nFrames}</b> frame${nFrames === 1 ? '' : 's'}`].filter(Boolean).join(' and ') : ''}</span>` +
     (unplaced ? `<span>${unplaced} not placed</span>` : '') +
     `<span>${last.res.segments.length} shapes in the pattern</span>` +
     (warn.length ? `<span class="warn" title="Outlined in orange. Select the photo for details.">⚠ ${warn.length} photo issue${warn.length > 1 ? 's' : ''}</span>` : '');
@@ -1185,18 +1231,25 @@ function syncPhotoPanel() {
   const placed = last.photos || [];
   const act = photoById(activePhoto);
   if (activePhoto && !act) activePhoto = null;
-  $('photoAddGroup').hidden = !!act && photoMode !== 'shapes' && photoMode !== 'add';
+  $('photoAddGroup').hidden = !!act && !(['shapes', 'add', 'frameImage'].includes(photoMode) || (photoMode === 'frame' && !redrawFrame));
   $('photoEditGroup').hidden = !act || photoMode === 'shapes';
   const n = photoSel.length;
   const adding = photoMode === 'add';
   const moving = adding && photoSel.some(id => photoOwners(placed).has(id));
   $('photoSelHint').hidden = !moving;
   $('photoSelHint').textContent = moving ? 'Shapes that already hold a photo will move to the new one.' : '';
-  modeButton($('btnAddPhoto'), adding, 'Add photo');
-  modeHint($('photoModeHint'), adding && 'Click a shape. Click more touching shapes to spread one photo across them, then choose an image.');
-  $('btnChooseImage').hidden = !adding;
-  $('btnChooseImage').disabled = !n;
-  $('btnChooseImage').textContent = n ? `Choose image for ${n > 1 ? `these ${n} shapes` : 'this shape'}…` : 'Choose image…';
+  const framing = (photoMode === 'frame' && !redrawFrame) || photoMode === 'frameImage';
+  modeButton($('btnAddPhoto'), adding, 'Add photo to shapes');
+  modeButton($('btnDrawPhotoFrame'), framing, 'Draw photo frame');
+  modeHint($('photoModeHint'), adding ? 'Click a shape. Click more touching shapes to spread one photo across them, then choose an image.'
+    : photoMode === 'frame' && !redrawFrame ? 'Drag on the canvas to draw the frame. Edges snap to pattern lines; hold Alt to place freely.'
+    : photoMode === 'frameImage' ? 'Now choose an image for the frame. You can also drop an image file onto it.' : '');
+  $('btnChooseImage').hidden = !(adding || photoMode === 'frameImage');
+  $('btnChooseImage').disabled = adding && !n;
+  $('btnChooseImage').textContent = photoMode === 'frameImage' ? 'Choose image for this frame…' : n ? `Choose image for ${n > 1 ? `these ${n} shapes` : 'this shape'}…` : 'Choose image…';
+  // a frame photo has no shapes to change; its frame can be redrawn instead
+  const isFrame = !!(act && act.frame);
+  modeButton($('btnPhotoShapes'), photoMode === 'frame' && !!redrawFrame, isFrame ? 'Redraw frame' : 'Change shapes');
   if (act) {
     const x = placed.find(q => q.p.id === act.id), f = PH.FILES.get(act.fid);
     $('photoThumb').src = f ? f.url : '';
@@ -1204,7 +1257,7 @@ function syncPhotoPanel() {
     const k = x ? x.pl.segs.length : 0;
     $('photoMeta').textContent = !f ? 'The image file wasn’t found in this browser. Replace it.'
       : !x ? 'Not placed. Use Change shapes to place it.'
-      : `${k} shape${k > 1 ? 's' : ''} · ${f.w} × ${f.h} px`;
+      : `${act.frame ? 'Photo frame' : `${k} shape${k > 1 ? 's' : ''}`} · ${f.w} × ${f.h} px`;
     const z = Math.round((act.zoom || 1) * 100);
     if (document.activeElement !== $('photoZoomNum')) $('photoZoomNum').value = z;
     $('photoZoom').value = z;
@@ -1232,7 +1285,7 @@ function syncPhotoPanel() {
   $('photoList').innerHTML = S.photos.map((p, i) => {
     const f = PH.FILES.get(p.fid), x = placed.find(q => q.p.id === p.id);
     const cks = x ? PH.checks(p, x.pl, S.unit).filter(c => c.kind !== 'nofocus') : [];
-    const st = !f ? 'Image missing' : !x ? (p.shapes.length ? 'Out of view' : 'Not placed') : cks.length ? `⚠ ${cks.length} issue${cks.length > 1 ? 's' : ''}` : `${x.pl.segs.length} shape${x.pl.segs.length > 1 ? 's' : ''}`;
+    const st = !f ? 'Image missing' : !x ? (p.shapes.length ? 'Out of view' : 'Not placed') : cks.length ? `⚠ ${cks.length} issue${cks.length > 1 ? 's' : ''}` : p.frame ? 'Photo frame' : `${x.pl.segs.length} shape${x.pl.segs.length > 1 ? 's' : ''}`;
     return `<li><button type="button" data-id="${p.id}" aria-current="${p.id === activePhoto}"><img src="${f ? f.url : ''}" alt=""><span><span class="nm">${f ? f.name.replace(/[<&]/g, '') : 'Photo ' + (i + 1)}</span><span class="st${cks.length || !x ? ' warn' : ''}">${st}</span></span></button></li>`;
   }).join('');
   $('photoList').querySelectorAll('button').forEach(b => { b.onclick = () => selectPhoto(b.dataset.id); });
@@ -1246,21 +1299,35 @@ function selectPhoto(id) {
 }
 
 $('btnAddPhoto').onclick = () => {
-  if (photoMode !== 'add') { photoMode = 'add'; photoSel = []; activePhoto = null; }
-  else { photoMode = null; photoSel = []; }
+  const was = photoMode === 'add';
+  cancelPhotoMode();
+  if (!was) { photoMode = 'add'; activePhoto = null; }
   render();
 };
-$('btnChooseImage').onclick = () => { if (photoSel.length) { replaceTarget = null; $('photoFile').click(); } };
+$('btnDrawPhotoFrame').onclick = () => {
+  const was = photoMode === 'frame' || photoMode === 'frameImage';
+  cancelPhotoMode();
+  if (!was) { photoMode = 'frame'; activePhoto = null; }
+  render();
+};
+$('btnChooseImage').onclick = () => { if (photoSel.length || photoMode === 'frameImage') { replaceTarget = null; $('photoFile').click(); } };
 $('btnPhotoReplace').onclick = () => { replaceTarget = activePhoto; $('photoFile').click(); };
 $('photoFile').onchange = e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
   if (replaceTarget) addPhotoFile(file, null, replaceTarget);
+  else if (photoMode === 'frameImage' && pendingFrame) { const f = pendingFrame; pendingFrame = null; photoMode = null; addPhotoFile(file, [], null, f); }
   else { const ids = photoSel; photoMode = null; addPhotoFile(file, ids); }
 };
 $('btnPhotoDelete').onclick = () => activePhoto && deletePhoto(activePhoto);
 $('btnPhotoDone').onclick = () => { activePhoto = null; photoMode = null; render(); };
 $('btnPhotoShapes').onclick = () => {
+  const p = photoById(activePhoto);
+  if (p && p.frame) {
+    if (photoMode === 'frame' && redrawFrame) { redrawFrame = null; photoMode = null; }
+    else { redrawFrame = p.id; photoMode = 'frame'; }
+    render(); return;
+  }
   const x = last.photos.find(q => q.p.id === activePhoto);
   photoSel = x ? x.pl.segs.map(sg => sg.shapeId).filter((v, i, a) => a.indexOf(v) === i) : [];
   photoMode = 'shapes'; render();
@@ -1268,7 +1335,7 @@ $('btnPhotoShapes').onclick = () => {
 $('btnFocus').onclick = () => { photoMode = photoMode === 'focus' ? null : 'focus'; render(); };
 $('btnFocusClear').onclick = () => activePhoto && updatePhoto(activePhoto, { focus: [] });
 $('btnReframe').onclick = () => {
-  const p = photoById(activePhoto), a = p && PH.frame(p, last.res.segments);
+  const p = photoById(activePhoto), a = p && PH.frame(p, photoSegs(last.res));
   if (a) updatePhoto(activePhoto, a);
 };
 $('photoZoom').oninput = e => activePhoto && setPhotoZoom(activePhoto, +e.target.value / 100);
@@ -1290,6 +1357,7 @@ stage.addEventListener('drop', e => {
   const sid = el && el.getAttribute && el.getAttribute('data-sid');
   const pid = el && el.getAttribute && el.getAttribute('data-photo');
   if (pid) { addPhotoFile(file, null, pid); return; }                      // onto a photo: replace its image
+  if (photoMode === 'frameImage' && pendingFrame) { const f = pendingFrame; pendingFrame = null; photoMode = null; addPhotoFile(file, [], null, f); return; }
   if (photoSel.length && activeTab === 2 && (!sid || photoSel.includes(sid))) { const ids = photoSel; photoMode = null; addPhotoFile(file, ids); return; }
   if (sid) { addPhotoFile(file, [sid]); return; }
   flash('Drop the photo onto a shape.');
@@ -1463,6 +1531,14 @@ const itemsSVG = (items, attrs = '') => items.map(it => it.stroke
   ? `<path d="${it.d}" fill="none" stroke="${it.stroke.hex}" stroke-width="${it.width}"${attrs}/>`
   : `<path d="${it.d}" fill="${it.fill.hex}"${it.evenodd ? ' fill-rule="evenodd"' : ''}${attrs}/>`).join('');
 
+// Eight resize handles around a frame rectangle.
+function frameHandles([x0, y0, x1, y1], px, attr) {
+  const hs = 9 * px, pts = { nw: [x0, y0], n: [(x0 + x1) / 2, y0], ne: [x1, y0], e: [x1, (y0 + y1) / 2], se: [x1, y1], s: [(x0 + x1) / 2, y1], sw: [x0, y1], w: [x0, (y0 + y1) / 2] };
+  const cur = { nw: 'nwse', se: 'nwse', ne: 'nesw', sw: 'nesw', n: 'ns', s: 'ns', e: 'ew', w: 'ew' };
+  let h = '';
+  for (const [k, [x, y]] of Object.entries(pts)) h += `<rect data-handle="${k}" ${attr} x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" fill="#fff" stroke="#0033A0" stroke-width="${1.5 * px}" style="cursor:${cur[k]}-resize"/>`;
+  return h;
+}
 function textOverlay(lay, res, px) {
   let h = '';
   // tiny edge pieces: worth watching while placing a frame
@@ -1480,9 +1556,7 @@ function textOverlay(lay, res, px) {
   if (fr) {
     const [x0, y0, x1, y1] = fr.rect, which = textSel.which;
     h += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="none" stroke="#0033A0" stroke-width="${2 * px}" stroke-dasharray="${6 * px} ${4 * px}" pointer-events="none"/>`;
-    const hs = 9 * px, pts = { nw: [x0, y0], n: [(x0 + x1) / 2, y0], ne: [x1, y0], e: [x1, (y0 + y1) / 2], se: [x1, y1], s: [(x0 + x1) / 2, y1], sw: [x0, y1], w: [x0, (y0 + y1) / 2] };
-    const cur = { nw: 'nwse', se: 'nwse', ne: 'nesw', sw: 'nesw', n: 'ns', s: 'ns', e: 'ew', w: 'ew' };
-    for (const [k, [x, y]] of Object.entries(pts)) h += `<rect data-handle="${k}" data-which="${which}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" fill="#fff" stroke="#0033A0" stroke-width="${1.5 * px}" style="cursor:${cur[k]}-resize"/>`;
+    h += frameHandles(fr.rect, px, `data-which="${which}"`);
   }
   return h;
 }
@@ -1490,13 +1564,12 @@ function textOverlay(lay, res, px) {
 // ---- snapping and dragging frames ----
 let boxSnap = null;
 function snapTargets(which) {
-  const st = engineState({ ...S, box: null, box2: null });
+  const st = engineState({ ...S, box: null, box2: null, photos: [] });
   const m = maskOf(S);
   const L = axisLines(st, m);
   const xs = [...L.xs, ...L.vx, m[0], m[2]], ys = [...L.ys, ...L.vy, m[1], m[3]];
-  // the other frame's edges too, so the two line up
-  const o = S[which === 'box' ? 'box2' : 'box'];
-  if (o) { xs.push(o.x, o.x + o.w); ys.push(o.y, o.y + o.h); }
+  // the other frames' edges too, so they line up
+  for (const o of allFrames(which)) { xs.push(o.x, o.x + o.w); ys.push(o.y, o.y + o.h); }
   return { xs: [...new Set(xs)], ys: [...new Set(ys)], m };
 }
 function snapVal(v, arr, thr) {
@@ -1543,12 +1616,22 @@ function rectFromDrag(d, p, free) {
 }
 const minBoxSide = () => Math.max(gapOf() * 4, Math.min(S.W, S.H) * 0.06);
 const rectOf = b => [b.x, b.y, b.x + b.w, b.y + b.h];
-// frames may touch but not overlap (their gap would be lost)
-function framesOverlap() {
-  if (!S.box || !S.box2) return false;
-  const a = rectOf(S.box), b = rectOf(S.box2), e = 1e-6;
-  return a[0] < b[2] - e && b[0] < a[2] - e && a[1] < b[3] - e && b[1] < a[3] - e;
+// Every frame on the canvas except one: 'box', 'box2', a photo id, or 'pending'.
+function allFrames(skip) {
+  const out = [];
+  if (S.box && skip !== 'box') out.push(S.box);
+  if (S.box2 && skip !== 'box2') out.push(S.box2);
+  for (const p of framedPhotos()) if (p.id !== skip) out.push(p.frame);
+  if (pendingFrame && skip !== 'pending') out.push(pendingFrame);
+  return out;
 }
+// frames may touch but not overlap (their gap would be lost)
+function overlapsFrame(f, skip) {
+  if (!f) return false;
+  const a = rectOf(f), e = 1e-6;
+  return allFrames(skip).some(o => { const b = rectOf(o); return a[0] < b[2] - e && b[0] < a[2] - e && a[1] < b[3] - e && b[1] < a[3] - e; });
+}
+const framesOverlap = which => overlapsFrame(S[which], which);
 
 function textPointerDown(e) {
   const p = zonePoint(e);
@@ -1608,9 +1691,9 @@ function textPointerUp(d) {
     textMode = null;
     if (!f || f.w < minBoxSide() || f.h < minBoxSide()) { setState({ [which]: d.prev }, { record: false }); flash('Drag to draw a bigger frame.'); render(); return; }
   } else if (!d.moved) { render(); return; }
-  if (framesOverlap()) {
+  if (framesOverlap(which)) {
     setState({ [which]: d.prev }, { record: false });
-    flash('The text frame and logo frame can’t overlap.');
+    flash('Frames can’t overlap each other.');
     render();
     return;
   }
@@ -1672,7 +1755,7 @@ function syncTextPanel() {
   modeButton($('btnDrawBox'), textMode === 'box', S.box ? 'Redraw text frame' : 'Draw text frame');
   modeButton($('btnDrawLogo'), textMode === 'box2', S.box2 ? 'Redraw logo frame' : 'Draw logo frame');
   modeHint($('drawBoxHint'), textMode && {
-    shape: 'Click a white or 100-tint shape that’s big enough for a headline.',
+    shape: 'Click a shape that’s big enough for a headline. Headlines sit on white or a 100 tint, so if the shape is lighter you can switch its color next.',
     box: 'Drag on the canvas to draw the text frame. Edges snap to pattern lines; hold Alt to place freely. Watch for tiny shapes outlined in orange.',
     box2: 'Drag on the canvas to draw the logo frame. Edges snap to pattern lines; hold Alt to place freely.',
   }[textMode]);
@@ -1896,6 +1979,7 @@ stage.addEventListener('pointermove', e => {
     if (pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2 || (activeTab === 3 && (!textMode || textMode === 'shape'))) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
     return;
   }
+  if (drag.pframe) { photoFrameMove(e); return; }
   if (drag.photo) { photoPointerMove(e); return; }
   if (drag.text) { textPointerMove(e); return; }
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
@@ -1925,6 +2009,7 @@ stage.addEventListener('pointermove', e => {
 const endDrag = () => {
   if (!drag) return;
   const d = drag; drag = null; stage.classList.remove('dragging');
+  if (d.pframe) { photoFrameUp(d); return; }
   if (d.photo) { if (d.moved) { PH.saveMeta(S.photos); commit(); } render(); return; }
   if (d.text) { textPointerUp(d); return; }
   if (!d.moved && pick) {
@@ -1969,6 +2054,22 @@ function zonePoint(e) {
 function photoPointerDown(e) {
   const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
   const pid = e.target.getAttribute && e.target.getAttribute('data-photo');
+  const handle = e.target.getAttribute && e.target.getAttribute('data-handle');
+  const p = zonePoint(e);
+  if (photoMode === 'frame') {
+    boxSnap = snapTargets(redrawFrame || 'pending');
+    const start = [snapVal(p[0], boxSnap.xs, e.altKey ? 0 : boxThr()), snapVal(p[1], boxSnap.ys, e.altKey ? 0 : boxThr())];
+    drag = { pframe: redrawFrame || 'new', mode: 'draw', start, rect: [...start, ...start], moved: false, prev: redrawFrame ? photoById(redrawFrame).frame : null };
+    stage.setPointerCapture(e.pointerId);
+    return;
+  }
+  if (handle && e.target.getAttribute('data-pframe')) {
+    const id = e.target.getAttribute('data-pframe'), f = photoById(id).frame;
+    boxSnap = snapTargets(id);
+    drag = { pframe: id, mode: handle, p0: p, rect: rectOf(f), prev: f, moved: false };
+    stage.setPointerCapture(e.pointerId); stage.classList.add('dragging');
+    return;
+  }
   if (photoMode === 'focus') {
     if (pid === activePhoto) { const [x, y] = zonePoint(e); setFocusAt(activePhoto, x, y); }
     else flash('Click inside the selected photo to set its focus point.');
@@ -1986,6 +2087,32 @@ function photoPointerDown(e) {
   }
   photoSel = []; activePhoto = null;   // empty shapes take a photo only after 'Add photo'
   render();
+}
+function photoFrameMove(e) {
+  const p = zonePoint(e);
+  if (!drag.moved && drag.mode !== 'draw' && Math.hypot(p[0] - drag.p0[0], p[1] - drag.p0[1]) * viewFit.v < 3) return;
+  drag.moved = true;
+  const r = rectFromDrag(drag, p, e.altKey), f = { x: r[0], y: r[1], w: r[2] - r[0], h: r[3] - r[1] };
+  if (drag.pframe === 'new') { pendingFrame = f; render(); }
+  else updatePhoto(drag.pframe, { frame: f }, { hash: false, record: false });
+}
+function photoFrameUp(d) {
+  const id = d.pframe, f = id === 'new' ? pendingFrame : photoById(id) && photoById(id).frame;
+  const small = !f || f.w < minBoxSide() || f.h < minBoxSide();
+  if (d.mode === 'draw') {
+    redrawFrame = null;
+    if (small || overlapsFrame(f, id === 'new' ? 'pending' : id)) {
+      if (id === 'new') pendingFrame = null; else updatePhoto(id, { frame: d.prev }, { record: false });
+      photoMode = null;
+      flash(small ? 'Drag to draw a bigger frame.' : 'Frames can’t overlap each other.');
+      render(); return;
+    }
+    if (id === 'new') { photoMode = 'frameImage'; render(); flash('Frame drawn. Now choose an image for it.'); return; }
+    photoMode = null;
+  } else if (!d.moved) { render(); return; }
+  else if (overlapsFrame(f, id)) { updatePhoto(id, { frame: d.prev }, { record: false }); flash('Frames can’t overlap each other.'); render(); return; }
+  else if (small) updatePhoto(id, { frame: { ...f, w: Math.max(f.w, minBoxSide()), h: Math.max(f.h, minBoxSide()) } }, { record: false });
+  PH.saveMeta(S.photos); commit(); render();
 }
 function photoPointerMove(e) {
   if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
@@ -2081,7 +2208,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (pick) exitPick();
     if (colorSel.length) { colorSel = []; render(); }
-    if (activeTab === 2) { if (photoMode) photoMode = null; else { photoSel = []; activePhoto = null; } render(); }
+    if (activeTab === 2) { if (photoMode) cancelPhotoMode(); else { photoSel = []; activePhoto = null; } render(); }
     if (activeTab === 3) { if (textMode) textMode = null; else textSel = null; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); render(); }
     return;
   }
@@ -2216,7 +2343,7 @@ window.PatternStudio = {
   exportBlob,
   addPhoto: async (blob, shapes, name = 'photo.jpg') => addPhotoFile(new File([blob], name, { type: blob.type || 'image/jpeg' }), shapes),
   photos: () => (last.photos || []).map(({ p, pl }) => ({ ...p, X: pl.X, Y: pl.Y, w: pl.w, h: pl.h, B: pl.B, checks: PH.checks(p, pl, S.unit) })),
-  setFocus: (id, ...pts) => { const p = photoById(id); const a = PH.frame({ ...p, focus: pts }, last.res.segments); updatePhoto(id, { focus: pts, ...(a || {}) }); },
+  setFocus: (id, ...pts) => { const p = photoById(id); const a = PH.frame({ ...p, focus: pts }, photoSegs(last.res)); updatePhoto(id, { focus: pts, ...(a || {}) }); },
   setPhotoZoom: (id, z) => setPhotoZoom(id, z),
   setText: (shape, patch) => setText(shape, patch),
   setBox: b => setState({ box: b ? { ...(S.box || newFrame('box', [b.x, b.y, b.x + b.w, b.y + b.h])), ...b } : null }),

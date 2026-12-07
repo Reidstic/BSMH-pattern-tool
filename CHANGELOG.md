@@ -17,6 +17,21 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.10] – 2026-12-07
+
+### Added
+- **Photo frames.** On the Photo tab, **Draw photo frame** lets you drag a
+  rectangle that cuts the pattern like a text frame (snapping, rounded corners,
+  concentric wrap corners), then choose an image for it. A framed photo zooms,
+  pans, takes focus points and exports like any other photo. Resize it with its
+  handles or use **Redraw frame**. Frames stay put when you switch patterns.
+  Text, logo and photo frames can't overlap.
+
+### Changed
+- "Add photo" is now **Add photo to shapes**, stacked with Draw photo frame.
+- Headline hint no longer suggests lighter shapes can't be clicked.
+- Banner Cancel buttons are back to plain white; red stays on the panel.
+
 ## [0.4.9] – 2026-12-07
 
 ### Changed

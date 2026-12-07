@@ -254,8 +254,8 @@ button.wide.primary:disabled { opacity: 1; }
 .mode button[aria-checked="true"] { background: #fff; color: var(--blue); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 button.wide.active { background: var(--blue); border-color: var(--blue); color: #fff; }
 /* a button whose canvas step is running: it reads Cancel */
-button.mode-on, .btns button.mode-on, button.wide.mode-on, .banner button#pkX { background: #F8DFE0; border-color: #ECA3A7; color: #A3141C; font-weight: 700; }
-button.mode-on:hover, .btns button.mode-on:hover, button.wide.mode-on:hover, .banner button#pkX:hover { background: #F3CACD; border-color: #D22630; }
+button.mode-on, .btns button.mode-on, button.wide.mode-on { background: #F8DFE0; border-color: #ECA3A7; color: #A3141C; font-weight: 700; }
+button.mode-on:hover, .btns button.mode-on:hover, button.wide.mode-on:hover { background: #F3CACD; border-color: #D22630; }
 .hint.mode-hint { color: var(--ink); margin: 8px 0 0; }
 #btnChooseImage { margin-top: 10px; }
 
@@ -273,7 +273,7 @@ button.mode-on:hover, .btns button.mode-on:hover, button.wide.mode-on:hover, .ba
 #boxFill, #txtRecolorSw { margin-bottom: 8px; }
 .stage.texting path[data-sid] { cursor: pointer; }
 .stage.texting [data-box] { cursor: move; }
-.stage.drawing-box { cursor: crosshair; }
+.stage.drawing-box, .stage.drawing-pframe { cursor: crosshair; }
 .stage.texting path[data-sid] { cursor: default; }
 .stage.texting path[data-sid][data-hastext], .stage.picking-shape path[data-sid] { cursor: pointer; }
 .stage.drawing-box path { cursor: crosshair !important; }
@@ -285,4 +285,3 @@ select.headlines { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px
 .brand-logo { height: 13px; margin-bottom: 30px; }
 .brand-logo svg { height: 100%; width: auto; display: block; }
 p.mini { font-size: 11px; font-weight: 700; color: var(--gray100); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 6px; }
-#btnAddPhoto { margin-top: 0; }
