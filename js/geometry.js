@@ -587,6 +587,21 @@ function pointIn([x, y], p) {
   return inside;
 }
 
+// A loop that passes through the same point twice (two pieces touching only
+// at a corner, e.g. a cross whose middle a frame cut away) is split there into
+// separate loops; insetting a figure-8 as one loop would lose both pieces.
+function splitTouching(loop) {
+  const n = loop.length, e = 1e-6;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    if (Math.abs(loop[i][0] - loop[j][0]) < e && Math.abs(loop[i][1] - loop[j][1]) < e) {
+      const a = loop.slice(i, j), b = [...loop.slice(j), ...loop.slice(0, i)];
+      return [a, b].filter(q => q.length >= 3 && Math.abs(signedArea(q)) > 1e-6).flatMap(splitTouching);
+    }
+  }
+  return [loop];
+}
+
 export function buildPattern(st) {
   const g = Math.max(0, st.gap), h = g / 2;
   const prep = preparePattern(st.pattern);
@@ -619,14 +634,17 @@ export function buildPattern(st) {
         const next = [];
         for (const q0 of cur) for (const q of minusRect(q0, br)) {
           const cq = cleanPoly(q);
-          if (cq.length >= 3 && signedArea(cq) > 1e-6) next.push(cq);
+          // skip hairline slivers left when a frame edge sits a rounding error
+          // off a pattern line: merged back in, they form zero-width spikes
+          // that make the inset (and so the whole shape) disappear
+          if (cq.length >= 3 && signedArea(cq) > 1e-6 && thickness(cq) > 1e-3) next.push(cq);
         }
         cur = next;
       }
       pieces.push(...cur);
     }
     if (!pieces.length) continue;
-    const loops = mergePieces(pieces);
+    const loops = mergePieces(pieces).flatMap(splitTouching);
     const whole = loops.length === 1 && Math.abs(signedArea(loops[0])) > s.fullArea * 0.999;
     // exact gap outlines: offset in pattern space, then clip to the inset
     // mask and cut around the frames (grown by h), like the usual pipeline

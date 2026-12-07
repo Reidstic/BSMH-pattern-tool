@@ -17,6 +17,17 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.11] – 2026-12-07
+
+### Fixed
+- **Shapes could disappear next to a frame.** Two causes, both in the engine:
+  a frame edge a rounding error off a pattern line left a zero-width sliver
+  that merged back in as a spike, and a frame cutting through a cross (10)
+  could leave two arms touching at one corner. Either made the gap inset drop
+  the whole shape. Slivers are now skipped and touching outlines are split.
+  Verified with 1,200 random frame layouts across all 10 patterns
+  (`tools/fuzz-frames.mjs`); designs without frames are unchanged.
+
 ## [0.4.10] – 2026-12-07
 
 ### Added
