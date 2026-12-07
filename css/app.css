@@ -39,7 +39,7 @@ body { font-family: "BSMH Sans", system-ui, sans-serif; color: var(--ink); backg
 .group h2 { font-weight: 700; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; margin: 0 0 10px; }
 .hint { color: var(--gray100); font-size: 12px; line-height: 1.4; margin: 8px 0 0; }
 
-.patterns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.patterns { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .patterns { padding: 3px; }
 .patterns button { aspect-ratio: 1; padding: 0; border: 0; border-radius: 7px; background: #fff; cursor: pointer; position: relative; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
 .patterns button svg { width: 100%; height: 100%; display: block; }
@@ -259,6 +259,6 @@ select.headlines { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px
 .linkbtn { font: inherit; font-weight: 700; color: var(--blue); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 #txtBrandWarn .warn-box { margin-top: 10px; }
 
-.brand-logo { height: 30px; margin-bottom: 14px; }
+.brand-logo { height: 13px; margin-bottom: 14px; }
 .brand-logo svg { height: 100%; width: auto; display: block; }
 p.mini { font-size: 11px; font-weight: 700; color: var(--gray100); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 6px; }

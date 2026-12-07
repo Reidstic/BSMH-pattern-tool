@@ -36,7 +36,20 @@ export const STYLES = {
   primary: { label: 'Primary tints on white', short: 'Primary' },
   mono: { label: 'Accent · monochrome', short: 'Monochrome' },
   harmony: { label: 'Accent · harmony', short: 'Harmony' },
+  mix: { label: 'Palette mix', short: 'Palette' },
 };
+
+// Palette mix: three colours from across the brand (primary and accent),
+// all three tints. Neighbours differ in tint; a colour may sit next to
+// itself in another tint. Navy 100 stays out.
+export const PALETTES = {
+  cool:  { name: 'Cool',  fams: ['B', 'A', 'C'] },
+  warm:  { name: 'Warm',  fams: ['Y', 'O', 'V'] },
+  fresh: { name: 'Fresh', fams: ['G', 'C', 'Y'] },
+  calm:  { name: 'Calm',  fams: ['M', 'A', 'N'] },
+};
+// styles that mix several colours (neighbours also avoid matching colours)
+const multi = style => style === 'harmony' || style === 'mix';
 
 // A colour key is family letter + tint digit, e.g. "Y3" = Yellow 300.
 export const colorHex = key => (key === 'W' ? WHITE.hex : FAMILIES[key[0]].t[key[1]][0]);
@@ -48,8 +61,9 @@ export const famOf = key => key[0];
 export function backgroundOf(style) { return style === 'gray' ? GRAY300 : WHITE; }
 
 // Colours on offer for a style (for the picker and the randomizer).
-export function allowedColors(style, fam, acc) {
+export function allowedColors(style, fam, acc, pal = 'cool') {
   if (style === 'gray') return ['W'];
+  if (style === 'mix') return (PALETTES[pal] || PALETTES.cool).fams.flatMap(f => [1, 2, 3].map(t => f + t)).filter(k => k !== 'N1');
   if (style === 'primary') return [1, 2, 3].map(t => fam + t);
   if (style === 'mono') return [1, 2, 3].map(t => acc + t);
   return ACCENT_KEYS.flatMap(f => [1, 2, 3].map(t => f + t)).filter(k => k !== 'N1');   // no Navy 100
@@ -114,13 +128,15 @@ function weightsFor(item, ctx, colors, counts, total) {
     const share = total ? counts.t[t] / total : 0;
     let w = TINT_TARGET[t] * Math.max(0.15, 1 + (TINT_TARGET[t] - share) * 4);
     if (nb.some(c => tintOf(c) === t)) w *= 0.02;                       // same tint next door
-    if (style === 'harmony') {
-      if (nb.some(c => famOf(c) === f)) w *= 0.08;                      // same colour next door
+    if (multi(style)) {
+      if (nb.some(c => famOf(c) === f)) w *= style === 'harmony' ? 0.08 : 0.4;  // same colour next door (palette: tonal steps are fine)
       w /= 1 + (counts.f[f] || 0) * 0.5;                                // spread the colours around
       w /= 1 + (counts.k[k] || 0) * 1.5;                                // and the exact swatches
-      if (t === 1 && counts.k[k]) w *= 0.08;                             // each 100 tint once per design
-      if (k === 'R1') w *= item.area <= smallArea && (counts.k.R1 || 0) < Math.max(1, Math.floor(nItems / 14)) ? 0.25 : 0;
-      if ((k === 'Y3' || k === 'O3') && item.area >= bigArea) w *= 4;  // warm, light colours for big shapes
+      if (t === 1 && counts.k[k]) w *= style === 'harmony' ? 0.08 : 0.6;  // harmony: each 100 tint once per design
+      if (style === 'harmony') {
+        if (k === 'R1') w *= item.area <= smallArea && (counts.k.R1 || 0) < Math.max(1, Math.floor(nItems / 14)) ? 0.25 : 0;
+        if ((k === 'Y3' || k === 'O3') && item.area >= bigArea) w *= 4;  // warm, light colours for big shapes
+      } else if (t === 3 && item.area >= bigArea) w *= 2.5;             // light tints for big shapes
       if (t === 1 && item.area >= bigArea) w *= 0.35;                   // keep strong colours off the biggest shapes
     } else if (t === 1 && item.area >= bigArea) w *= 0.25;
     out.push(w);
@@ -139,10 +155,10 @@ function pick(cands, ws, r) {
 function emptyCounts() { return { t: { 1: 0, 2: 0, 3: 0 }, f: {}, k: {} }; }
 function addCount(c, k) { c.t[tintOf(k)]++; c.f[famOf(k)] = (c.f[famOf(k)] || 0) + 1; c.k[k] = (c.k[k] || 0) + 1; }
 
-function context(items, adj, style, fam, acc) {
+function context(items, adj, style, fam, acc, pal) {
   const areas = items.map(i => i.area).sort((a, b) => a - b);
   const q = p => areas[Math.min(areas.length - 1, Math.floor(areas.length * p))] || 0;
-  return { style, cands: allowedColors(style, fam, acc), adj, bigArea: q(0.7), smallArea: q(0.5), nItems: items.length };
+  return { style, cands: allowedColors(style, fam, acc, pal), adj, bigArea: q(0.7), smallArea: q(0.5), nItems: items.length };
 }
 
 // How well a colouring follows the rules (lower is better).
@@ -158,7 +174,7 @@ export function scoreColors(items, adj, colors, style) {
     const a = colors[it.id], b = colors[nb];
     if (!a || !b) continue;
     if (tintOf(a) === tintOf(b)) s += 10;
-    if (style === 'harmony' && famOf(a) === famOf(b)) s += 4;
+    if (multi(style) && famOf(a) === famOf(b)) s += style === 'harmony' ? 4 : 1.5;
     if (a === b) s += 6;
   }
   for (const t of [1, 2, 3]) s += Math.abs(counts.t[t] / n - TINT_TARGET[t]) * (t === 1 ? 30 : 12);
@@ -166,22 +182,22 @@ export function scoreColors(items, adj, colors, style) {
   const totalArea = items.reduce((a, it) => a + it.area, 0) || 1;
   const strongArea = items.reduce((a, it) => a + (colors[it.id] && tintOf(colors[it.id]) === 1 ? it.area : 0), 0);
   s += Math.max(0, strongArea / totalArea - 0.16) * 60;
-  if (style === 'harmony') {
+  if (multi(style)) {
     const fams = Object.keys(counts.f).length;
-    s += Math.max(0, Math.min(6, n) - fams) * 1.5;                    // use a good spread of colours
-    s += Math.max(0, (counts.k.R1 || 0) - Math.max(1, Math.floor(n / 14))) * 8;
+    s += Math.max(0, Math.min(style === 'mix' ? 3 : 6, n) - fams) * 1.5;   // use a good spread of colours
+    if (style === 'harmony') s += Math.max(0, (counts.k.R1 || 0) - Math.max(1, Math.floor(n / 14))) * 8;
     // each colour's 100 tint should appear only once. Weighted the same as a
     // pair of neighbours sharing a tint: both rules are 'last resort' to break
-    for (const k in counts.k) if (tintOf(k) === 1 && counts.k[k] > 1) s += (counts.k[k] - 1) * 10;
+    if (style === 'harmony') for (const k in counts.k) if (tintOf(k) === 1 && counts.k[k] > 1) s += (counts.k[k] - 1) * 10;
   }
   return s;
 }
 
 // Colour every item, keeping `locked` ones as they are. Tries many random
 // colourings and keeps the one that follows the rules best.
-export function randomize(items, adj, { style, fam, acc, seed = 1, locked = {}, tries = Math.max(40, Math.min(160, Math.round(4000 / Math.max(1, items.length)))) }) {
+export function randomize(items, adj, { style, fam, acc, pal, seed = 1, locked = {}, tries = Math.max(40, Math.min(160, Math.round(4000 / Math.max(1, items.length)))) }) {
   if (style === 'gray') return Object.fromEntries(items.map(i => [i.id, 'W']));
-  const ctx = context(items, adj, style, fam, acc);
+  const ctx = context(items, adj, style, fam, acc, pal);
   const r = rng(seed);
   let best = null, bestScore = Infinity;
   for (let k = 0; k < tries; k++) {
@@ -190,11 +206,20 @@ export function randomize(items, adj, { style, fam, acc, seed = 1, locked = {}, 
     // big shapes first, with a little shuffle
     const order = items.filter(i => !locked[i.id]).map(i => ({ i, o: i.area * (0.7 + r() * 0.6) })).sort((a, b) => b.o - a.o).map(x => x.i);
     let total = Object.keys(colors).length;
-    for (const it of order) {
-      const ws = weightsFor(it, ctx, colors, counts, total);
-      const c = pick(ctx.cands, ws, r);
-      colors[it.id] = c; addCount(counts, c); total++;
-    }
+    const place = it => { const c = pick(ctx.cands, weightsFor(it, ctx, colors, counts, total), r); colors[it.id] = c; addCount(counts, c); total++; };
+    if (k % 2) {
+      // every other try: most constrained shape next (the one whose neighbours
+      // already use the most tints), which solves tight tilings like 4.8.8
+      const left = new Set(order), rank = new Map(order.map((it, i) => [it, i]));
+      while (left.size) {
+        let bestIt = null, bestSat = -1;
+        for (const it of left) {
+          const ts = new Set(); for (const nb of adj.get(it.id) || []) if (colors[nb]) ts.add(tintOf(colors[nb]));
+          if (ts.size > bestSat || (ts.size === bestSat && rank.get(it) < rank.get(bestIt))) { bestSat = ts.size; bestIt = it; }
+        }
+        left.delete(bestIt); place(bestIt);
+      }
+    } else for (const it of order) place(it);
     const sc = scoreColors(items, adj, colors, style);
     if (sc < bestScore) { bestScore = sc; best = colors; }
   }
@@ -232,12 +257,12 @@ function polish(items, adj, colors, ctx, locked, r) {
 
 // Colour only the items that don't have a colour yet (e.g. shapes that came
 // into view after moving the pattern), fitting in with their neighbours.
-export function fillMissing(items, adj, colors, { style, fam, acc }) {
+export function fillMissing(items, adj, colors, { style, fam, acc, pal }) {
   const missing = items.filter(i => !colors[i.id]);
   if (!missing.length) return colors;
   const out = { ...colors };
   if (style === 'gray') { for (const it of missing) out[it.id] = 'W'; return out; }
-  const ctx = context(items, adj, style, fam, acc);
+  const ctx = context(items, adj, style, fam, acc, pal);
   const counts = emptyCounts();
   let total = 0;
   for (const it of items) if (out[it.id]) { addCount(counts, out[it.id]); total++; }

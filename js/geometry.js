@@ -416,7 +416,10 @@ export function preparePattern(pat) {
     const shapes = L.polys.map(poly => {
       const p = cleanPoly(orient(poly));
       const parts = convexParts(p);
-      return { poly: p, parts, bb: bbox(p), minW: Math.min(...parts.map(minWidth)), area: signedArea(p) };
+      // curved shapes split into many thin convex parts; measure the whole
+      // shape instead (2 × area / perimeter, about its smallest width)
+      const minW = pat.curved ? 2 * thickness(p) : Math.min(...parts.map(minWidth));
+      return { poly: p, parts, bb: bbox(p), minW, area: signedArea(p) };
     });
     const all = shapes.map(s => s.bb);
     const lb = [Math.min(...all.map(b => b[0])), Math.min(...all.map(b => b[1])), Math.max(...all.map(b => b[2])), Math.max(...all.map(b => b[3]))];
@@ -467,7 +470,7 @@ export function placeShapes(st, region) {
           const poly = tp(sh.poly);
           const zb = bbox(poly);
           if (zb[2] < rx0 || zb[0] > rx1 || zb[3] < ry0 || zb[1] > ry1) return;
-          out.push({ id: `${li}.${i}.${j}.${si}`, poly, parts: sh.parts.length > 1 ? sh.parts.map(tp) : [poly], fullArea: Math.abs(signedArea(poly)) });
+          out.push({ id: `${li}.${i}.${j}.${si}`, poly, parts: sh.parts.length > 1 ? sh.parts.map(tp) : [poly], fullArea: Math.abs(signedArea(poly)), src: [li, si, dx, dy] });
         });
       }
     }
@@ -488,8 +491,107 @@ function minusRect(poly, [x0, y0, x1, y1]) {
   return [clipRect(poly, -B, -B, x0, B), clipRect(poly, x1, -B, B, B), clipRect(poly, x0, -B, x1, y0), clipRect(poly, x0, y1, x1, B)];
 }
 
+// Clip a simple (possibly concave) polygon to the half-plane nx*x + ny*y >= c.
+// Unlike Sutherland–Hodgman, a polygon cut into several pieces comes back as
+// several polygons (no zero-width bridges along the cut).
+export function clipHalfMulti(poly, nx, ny, c) {
+  const n = poly.length, eps = 1e-9;
+  const d = poly.map(([x, y]) => { const v = nx * x + ny * y - c; return Math.abs(v) < eps ? eps : v; });
+  if (d.every(v => v > 0)) return [poly];
+  if (d.every(v => v < 0)) return [];
+  // direction along the cut line, to order crossing points
+  const tx = -ny, ty = nx;
+  const start = d.findIndex(v => v < 0);
+  const chains = [];
+  let cur = null;
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n, j = (i + 1) % n;
+    const A = poly[i], B = poly[j];
+    if (d[i] > 0 && cur) cur.pts.push(A);
+    if ((d[i] > 0) !== (d[j] > 0)) {
+      const t = d[i] / (d[i] - d[j]);
+      const P = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
+      if (d[j] > 0) cur = { pts: [P], entry: P };
+      else if (cur) { cur.pts.push(P); cur.exit = P; chains.push(cur); cur = null; }
+    }
+  }
+  if (!chains.length) return [];
+  // crossing points along the line pair up into the bridges that close each piece
+  const pts = [];
+  chains.forEach((ch, ci) => { pts.push({ t: ch.entry[0] * tx + ch.entry[1] * ty, ci, kind: 'in' }, { t: ch.exit[0] * tx + ch.exit[1] * ty, ci, kind: 'out' }); });
+  pts.sort((a, b) => a.t - b.t);
+  const next = new Map();   // chain index (after its exit) -> chain index to continue with
+  for (let k = 0; k + 1 < pts.length; k += 2) {
+    const a = pts[k], b = pts[k + 1];
+    if (a.kind === b.kind) return [];   // inconsistent: give up on this piece
+    const out = a.kind === 'out' ? a : b, inn = a.kind === 'out' ? b : a;
+    next.set(out.ci, inn.ci);
+  }
+  const used = new Set(), polys = [];
+  for (let ci = 0; ci < chains.length; ci++) {
+    if (used.has(ci)) continue;
+    const loop = [];
+    let c2 = ci, guard = 0;
+    while (!used.has(c2) && guard++ < chains.length + 1) {
+      used.add(c2);
+      loop.push(...chains[c2].pts);
+      c2 = next.get(c2);
+      if (c2 === undefined) break;
+    }
+    if (loop.length >= 3) polys.push(loop);
+  }
+  return polys;
+}
+const clipRectMulti = (poly, x0, y0, x1, y1) => [[1, 0, x0], [-1, 0, -x1], [0, 1, y0], [0, -1, -y1]]
+  .reduce((ps, [a, b, c]) => ps.flatMap(q => clipHalfMulti(q, a, b, c)), [poly]);
+// polygon minus an axis-aligned rectangle: the parts left, right, above and
+// below it, merged back where they touch
+function minusRectMulti(poly, [x0, y0, x1, y1]) {
+  const L = clipHalfMulti(poly, -1, 0, -x0), R = clipHalfMulti(poly, 1, 0, x1);
+  const mid = clipHalfMulti(poly, 1, 0, x0).flatMap(q => clipHalfMulti(q, -1, 0, -x1));
+  const T = mid.flatMap(q => clipHalfMulti(q, 0, -1, -y0)), B = mid.flatMap(q => clipHalfMulti(q, 0, 1, y1));
+  const parts = [...L, ...R, ...T, ...B].map(q => cleanPoly(q)).filter(q => q.length >= 3 && Math.abs(signedArea(q)) > 1e-6);
+  if (parts.length <= 1) return parts;
+  return mergePieces(parts.map(orient));
+}
+
+// Patterns with exact gap outlines (curves): the shape's outline already
+// offset by t (pattern units). Cached per t.
+const insetCache = new Map();
+function exactInsetParts(layer, si, t) {
+  const key = layer.insetPolys;
+  let byT = insetCache.get(key);
+  if (!byT) { byT = new Map(); insetCache.set(key, byT); }
+  const k = t.toFixed(4);
+  if (!byT.has(k)) {
+    if (byT.size > 200) byT.clear();
+    byT.set(k, layer.insetPolys(t).map(q => (q ? cleanPoly(orient(q)) : null)));
+  }
+  return byT.get(k)[si] || null;
+}
+// a point inside a loop (for matching gap outlines to their pieces)
+function insidePoint(p) {
+  for (let i = 0; i < p.length; i++) {
+    const A = p[i], B = p[(i + 1) % p.length], C = p[(i + 2) % p.length];
+    const m = [(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3];
+    if (pointIn(m, p)) return m;
+  }
+  return p[0];
+}
+function pointIn([x, y], p) {
+  let inside = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const [xi, yi] = p[i], [xj, yj] = p[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 export function buildPattern(st) {
   const g = Math.max(0, st.gap), h = g / 2;
+  const prep = preparePattern(st.pattern);
+  const exact = prep.layers.some(L => L.insetPolys);
+  const T = exact ? makeTransform(st) : null;
   const mask = [h, h, st.W - h, st.H - h];
   const shapes = placeShapes(st, mask);
   const segments = [];
@@ -526,8 +628,25 @@ export function buildPattern(st) {
     if (!pieces.length) continue;
     const loops = mergePieces(pieces);
     const whole = loops.length === 1 && Math.abs(signedArea(loops[0])) > s.fullArea * 0.999;
+    // exact gap outlines: offset in pattern space, then clip to the inset
+    // mask and cut around the frames (grown by h), like the usual pipeline
+    let exactInners = null;
+    const layer = prep.layers[s.src[0]];
+    if (exact && layer.insetPolys && h > 0) {
+      const [, si, dx, dy] = s.src;
+      const im = [g, g, st.W - g, st.H - g];
+      const q0 = exactInsetParts(layer, si, h / st.scale);
+      let parts = q0 ? clipRectMulti(orient(q0.map(([x, y]) => T.fwd(x + dx, y + dy))), ...im) : [];
+      for (const br of brs) {
+        if (!br) continue;
+        const er = [br[0] - h, br[1] - h, br[2] + h, br[3] + h];
+        parts = parts.flatMap(q => minusRectMulti(q, er));
+      }
+      exactInners = parts.map(q => orient(cleanPoly(q))).filter(q => q.length >= 3 && signedArea(q) >= minArea);
+    }
     loops.forEach((loop, k) => {
-      const inners = (h > 0 ? inset(loop, h) : [loop]).filter(q => signedArea(q) >= minArea);
+      const inners = exactInners ? exactInners.filter(q => pointIn(insidePoint(q), loop))
+        : (h > 0 ? inset(loop, h) : [loop]).filter(q => signedArea(q) >= minArea);
       if (!inners.length) {
         // only count real slivers, not hairline leftovers of edges that line up exactly
         if (signedArea(loop) > Math.max(1, h * h)) removed++;
@@ -582,8 +701,11 @@ export function axisLines(st, region) {
   for (const s of shapes) {
     const p = s.poly;
     for (let i = 0; i < p.length; i++) {
-      const A = p[i], B = p[(i + 1) % p.length];
-      vx.push(A[0]); vy.push(A[1]);
+      const A = p[i], B = p[(i + 1) % p.length], Z = p[(i + p.length - 1) % p.length];
+      // only real corners are snap points (not the many points along a curve)
+      const t1 = Math.atan2(A[1] - Z[1], A[0] - Z[0]), t2 = Math.atan2(B[1] - A[1], B[0] - A[0]);
+      let turn = Math.abs(t2 - t1); if (turn > Math.PI) turn = 2 * Math.PI - turn;
+      if (turn > 0.26) { vx.push(A[0]); vy.push(A[1]); }
       const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
       if (L < 1e-6) continue;
       if (Math.abs(B[1] - A[1]) / L < tol) ys.push((A[1] + B[1]) / 2);

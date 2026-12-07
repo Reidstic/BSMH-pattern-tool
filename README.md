@@ -19,7 +19,7 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 
 ## Using it
 
-- **Pattern:** choose one of the seven foundational patterns.
+- **Pattern:** choose one of the seven foundational patterns (01–07) or three newer ones: 08 Octagon & Square, 09 Orange Peel and 10 Crosses. Keys 1–9 and 0 pick a pattern.
 - **Pattern zone:** the final size of the area the pattern fills, in **pixels** (Digital) or **inches** (Print), switched at the top of the panel. Each unit has its own presets, and any custom size works, for example a 4 × 5 in window inside a letter flyer. In inch mode gaps are whole points. Switching units converts at 300 ppi and keeps the crop. The studio always previews in RGB.
 - **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. Limits scale with the zone's short edge: 6–40px at 1080px (`GAP_MIN_1080` / `GAP_MAX_1080` in `js/geometry.js`). The gap is never more than half the smallest shape's width. The value you set is remembered and used whenever it fits.
 - **Pattern size:** 100% is the size each pattern starts at in an HD zone, and it scales with the zone's short edge. Scroll on the preview to resize around the cursor.
@@ -35,11 +35,12 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 
 ## Color
 
-There are four styles, as in the guidelines (§3.7):
+There are four styles from the guidelines (§3.7), plus one new style:
 1. White on Gray 300
 2. Primary tints (BS Blue, MH Blue or Green) on white
 3. Accent monochrome on white
 4. Accent harmony on white
+5. **Palette mix** (new, not yet in the guidelines): three colors from across the brand, all three tints. The palettes are Cool (BS Blue, Aqua, Chartreuse), Warm (Yellow, Orange, Violet), Fresh (Green, Chartreuse, Yellow) and Calm (MH Blue, Aqua, Navy, with no Navy 100). Neighbours always change tint, but a color can sit next to itself in another tint.
 
 **Randomize** follows the tint and color rules in `js/color.js`. Click shapes to pick colors by hand; hand-picked colors survive Randomize. Neighbours that break the rules are outlined in orange.
 
@@ -141,6 +142,8 @@ Every change within a milestone is a patch bump (0.1.8 → 0.1.9). Each change g
 - **02, 05, 06, 07** are true lattices and repeat in both directions.
 - **01 and 03** are horizontal bands. They repeat sideways and stack vertically band on band.
 - **04 (woven)** keeps its centre row and repeats the woven chevron rows outward above and below.
+
+Patterns 08–10 are generated in `js/patterns-extra.js`, so there are no reference SVGs for them. Orange Peel (09) is made of circular arcs. It gives the engine an exact inset outline (`insetPolys`), so the gaps stay even along the curves.
 
 ```
 python3 tools/build_patterns.py && python3 tools/symmetry.py && python3 tools/make_js.py

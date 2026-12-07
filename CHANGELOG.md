@@ -17,6 +17,22 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.3] – 2026-12-07
+
+### Added
+- **Three new patterns:** 08 Octagon & Square, 09 Orange Peel and 10 Crosses.
+  The pattern grid now has 5 columns, and keys 1–9 and 0 pick patterns.
+- **Palette mix**, a fifth color style: Cool, Warm, Fresh and Calm palettes,
+  each with three brand colors in all three tints. Switching palettes keeps
+  every shape's tint. The palette is saved in links and undo history.
+
+### Changed
+- The header uses the horizontal BSMH logo.
+- Randomize also tries filling the most constrained shape first, which cuts
+  tint conflicts in every style (e.g. pattern 02 primary: ~19 → ~3).
+- Curved patterns get exact gap insets, merge cleanly around text frames, and
+  only snap to real corners (not points along a curve).
+
 ## [0.4.2] – 2026-12-07
 
 ### Added
