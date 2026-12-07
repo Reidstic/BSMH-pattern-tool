@@ -45,7 +45,7 @@
         </section>
 
         <section class="group">
-          <h2>Pattern zone</h2>
+          <h2>Canvas</h2>
           <p class="hint" id="unitHint" data-help></p>
           <label class="field">
             <span>Preset</span>
@@ -64,7 +64,7 @@
             <input type="number" id="gapNum" min="1" max="1000" step="1" aria-label="Gap in pixels">
             <span class="unit" id="gapUnit">px</span>
           </div>
-          <p class="hint" data-help>Space between shapes and the outer margin; corners round to half the gap. The range depends on the zone and pattern size.</p>
+          <p class="hint" data-help>Space between shapes and the outer margin; corners round to half the gap. The range depends on the canvas and pattern size.</p>
           <p class="hint" id="gapHint"></p>
         </section>
 
@@ -93,21 +93,21 @@
             <div class="dpad" role="group" aria-label="Align to one edge">
               <button type="button" class="dp up" data-edge="T" title="Move the pattern so the line nearest the top edge meets it" aria-label="Align top edge"><svg viewBox="0 0 20 20"><path d="M4 3h12M10 17V7M6 11l4-4 4 4"/></svg></button>
               <button type="button" class="dp left" data-edge="L" title="Move the pattern so the line nearest the left edge meets it" aria-label="Align left edge"><svg viewBox="0 0 20 20"><path d="M3 4v12M17 10H7M11 6l-4 4 4 4"/></svg></button>
-              <button type="button" class="dp mid" id="btnCenter" title="Centre the pattern's main shape in the zone" aria-label="Center pattern"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.2"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3"/></svg></button>
+              <button type="button" class="dp mid" id="btnCenter" title="Centre the pattern's main shape on the canvas" aria-label="Center pattern"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.2"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3"/></svg></button>
               <button type="button" class="dp right" data-edge="R" title="Move the pattern so the line nearest the right edge meets it" aria-label="Align right edge"><svg viewBox="0 0 20 20"><path d="M17 4v12M3 10h10M9 6l4 4-4 4"/></svg></button>
               <button type="button" class="dp down" data-edge="B" title="Move the pattern so the line nearest the bottom edge meets it" aria-label="Align bottom edge"><svg viewBox="0 0 20 20"><path d="M4 17h12M10 3v10M6 9l4 4 4-4"/></svg></button>
             </div>
             <div class="fit-col">
               <button id="btnFitH" type="button" title="Resize slightly so the lines nearest the top and bottom meet both edges">Fit top &amp; bottom</button>
               <button id="btnFitW" type="button" title="Resize slightly so the lines nearest the left and right meet both edges">Fit left &amp; right</button>
-              <button id="btnShapes" type="button" title="Pick one or two shapes to fill the zone edge to edge">Fit to shapes…</button>
+              <button id="btnShapes" type="button" title="Pick one or two shapes to fill the canvas edge to edge">Fit to shapes…</button>
               <button id="btnCenterShape" type="button" title="Pick a shape to centre the crop on">Center on shape…</button>
             </div>
           </div>
           <p class="hint" data-help="alignHead"><b>Arrows</b> (or arrow keys) move the pattern so the line nearest that edge meets it.</p>
-          <p class="hint" data-help="alignHead"><b>Center</b> (the middle button) centres the pattern’s main shape in the zone.</p>
+          <p class="hint" data-help="alignHead"><b>Center</b> (the middle button) centres the pattern’s main shape on the canvas.</p>
           <p class="hint" data-help="alignHead"><b>Fit top &amp; bottom</b> and <b>Fit left &amp; right</b> resize slightly so the nearest lines meet both edges.</p>
-          <p class="hint" data-help="alignHead"><b>Fit to shapes…</b> lets you pick one or two shapes to fill the zone edge to edge.</p>
+          <p class="hint" data-help="alignHead"><b>Fit to shapes…</b> lets you pick one or two shapes to fill the canvas edge to edge.</p>
           <p class="hint" data-help="alignHead"><b>Center on shape…</b> lets you pick a shape to centre the crop on.</p>
 
           <button id="btnAlign" type="button" class="wide" title="Line up as many edges as possible">Align nearest edges</button>

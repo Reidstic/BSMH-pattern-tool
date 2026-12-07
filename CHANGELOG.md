@@ -17,6 +17,14 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.7] – 2026-12-07
+
+### Changed
+- "Pattern zone" is now called **Canvas** throughout the interface.
+
+### Fixed
+- Shapes highlight on hover again after pressing Add text to a shape.
+
 ## [0.4.6] – 2026-12-07
 
 ### Changed

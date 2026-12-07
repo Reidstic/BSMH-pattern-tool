@@ -4,7 +4,7 @@ A browser tool for building on-brand pattern crops for the Bon Secours Mercy Hea
 
 It reproduces the brand team's Illustrator workflow exactly, in code:
 
-1. **Clipping mask:** the pattern zone shrunk by half the gap on every side
+1. **Clipping mask:** the canvas shrunk by half the gap on every side
 2. **Divide:** every pattern shape is cut by the mask
 3. **Offset path:** every piece is pulled in by half the gap
 4. **Round corners:** every corner, inside and outside, is rounded by half the gap
@@ -20,7 +20,7 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 ## Using it
 
 - **Pattern:** choose one of the seven foundational patterns (01–07) or three newer ones: 08 Octagon & Square, 09 Orange Peel and 10 Crosses. Keys 1–9 and 0 pick a pattern.
-- **Pattern zone:** the final size of the area the pattern fills, in **pixels** (Digital) or **inches** (Print), switched at the top of the panel. Each unit has its own presets, and any custom size works, for example a 4 × 5 in window inside a letter flyer. In inch mode gaps are whole points. Switching units converts at 300 ppi and keeps the crop. The studio always previews in RGB.
+- **Canvas:** the final size of the area the pattern fills, in **pixels** (Digital) or **inches** (Print), switched at the top of the panel. Each unit has its own presets, and any custom size works, for example a 4 × 5 in window inside a letter flyer. In inch mode gaps are whole points. Switching units converts at 300 ppi and keeps the crop. The studio always previews in RGB.
 - **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. Limits scale with the zone's short edge: 6–40px at 1080px (`GAP_MIN_1080` / `GAP_MAX_1080` in `js/geometry.js`). The gap is never more than half the smallest shape's width. The value you set is remembered and used whenever it fits.
 - **Pattern size:** 100% is the size each pattern starts at in an HD zone, and it scales with the zone's short edge. Scroll on the preview to resize around the cursor.
 - **Rotation:** a dial that snaps to the allowed angles. Those are multiples of 90°, plus the angles that line up with the pattern's own lines. Angles that would look identical because the pattern is symmetric are left out.

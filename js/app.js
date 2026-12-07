@@ -409,8 +409,8 @@ function gapHint() {
   const capped = g !== S.gap;
   el.className = 'hint' + (capped ? ' warn' : '');
   const u = unitWord();
-  el.textContent = capped ? `Using ${g} ${u}: this zone and pattern size allow ${lim.min}–${lim.max} ${u} (you set ${S.gap} ${u}). It returns to ${S.gap} ${u} when that fits again.`
-    : `${lim.min}–${lim.max} ${u} at this zone size.`;
+  el.textContent = capped ? `Using ${g} ${u}: this canvas and pattern size allow ${lim.min}–${lim.max} ${u} (you set ${S.gap} ${u}). It returns to ${S.gap} ${u} when that fits again.`
+    : `${lim.min}–${lim.max} ${u} at this canvas size.`;
 }
 
 function banner() {
@@ -452,7 +452,7 @@ function banner() {
   } else if (pick) {
     b.className = 'banner info'; b.hidden = false;
     const n = pick.ids.length;
-    b.innerHTML = `<span><b>Fit to shapes:</b> click one or two shapes (${n} selected), then choose how they should fill the zone.</span>` +
+    b.innerHTML = `<span><b>Fit to shapes:</b> click one or two shapes (${n} selected), then choose how they should fill the canvas.</span>` +
       `<button class="primary" id="pkV" ${n ? '' : 'disabled'}>Fill top to bottom</button>` +
       `<button class="primary" id="pkH" ${n ? '' : 'disabled'}>Fill left to right</button>` +
       `<button id="pkX">Done</button>`;
@@ -1877,7 +1877,7 @@ stage.addEventListener('pointerdown', e => {
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) {
-    if (pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2 || (activeTab === 3 && !textMode)) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
+    if (pick || (activeTab === 1 && S.cs !== 'gray') || activeTab === 2 || (activeTab === 3 && (!textMode || textMode === 'shape'))) drawHover(e.target.getAttribute && e.target.getAttribute('data-sid'));
     return;
   }
   if (drag.photo) { photoPointerMove(e); return; }
