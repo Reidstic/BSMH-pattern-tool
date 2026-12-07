@@ -277,6 +277,6 @@ select.headlines { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px
 .linkbtn { font: inherit; font-weight: 700; color: var(--blue); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 #txtBrandWarn .warn-box { margin-top: 10px; }
 
-.brand-logo { height: 13px; margin-bottom: 22px; }
+.brand-logo { height: 13px; margin-bottom: 30px; }
 .brand-logo svg { height: 100%; width: auto; display: block; }
 p.mini { font-size: 11px; font-weight: 700; color: var(--gray100); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 6px; }

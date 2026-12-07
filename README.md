@@ -48,7 +48,7 @@ There are four styles from the guidelines (§3.7), plus one new style:
 
 ## Photo
 
-- Click a shape, or Shift-click touching shapes, then **Add photo…** (or drop an image file onto a shape). One photo can only cover shapes that touch each other.
+- Press **Add photo**, click a shape (click more touching shapes to spread one photo across them), then **Choose image…**. You can also drop an image file straight onto a shape. One photo can only cover shapes that touch each other.
 - The photo always fills its shapes completely. Drag to move it, scroll or use the slider to zoom (100–400%). It can never be moved far enough to leave a gap.
 - **Focus points (up to 3):** click the most important parts of the photo, like faces. The photo is moved so every point sits as comfortably as possible inside the shapes (Re-frame does it again after manual moves), and the tool warns when a point falls in a gap, outside the shapes, or close to a shape's edge.
 - The selected photo shows its effective resolution: in ppi. In Print it reads in dpi at print size (aim for 300, at least 150). In Digital it's on the usual 72 ppi screen basis: a photo at its real size is 72 ppi, and a 2× PNG needs 144.

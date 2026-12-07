@@ -64,8 +64,8 @@
             <input type="number" id="gapNum" min="1" max="1000" step="1" aria-label="Gap in pixels">
             <span class="unit" id="gapUnit">px</span>
           </div>
-          <p class="hint" id="gapHelp" data-help></p>
-          <p class="hint" id="gapHint" hidden></p>
+          <p class="hint" data-help>Space between shapes and the outer margin; corners round to half the gap. The range depends on the zone and pattern size.</p>
+          <p class="hint" id="gapHint"></p>
         </section>
 
         <section class="group">
@@ -104,7 +104,11 @@
               <button id="btnCenterShape" type="button" title="Pick a shape to centre the crop on">Center on shape…</button>
             </div>
           </div>
-          <p class="hint" data-help="alignHead"><b>Arrows</b> (or arrow keys) snap the nearest line to that edge. <b>Fit</b> buttons resize slightly to meet both edges.</p>
+          <p class="hint" data-help="alignHead"><b>Arrows</b> (or arrow keys) move the pattern so the line nearest that edge meets it.</p>
+          <p class="hint" data-help="alignHead"><b>Center</b> (the middle button) centres the pattern’s main shape in the zone.</p>
+          <p class="hint" data-help="alignHead"><b>Fit top &amp; bottom</b> and <b>Fit left &amp; right</b> resize slightly so the nearest lines meet both edges.</p>
+          <p class="hint" data-help="alignHead"><b>Fit to shapes…</b> lets you pick one or two shapes to fill the zone edge to edge.</p>
+          <p class="hint" data-help="alignHead"><b>Center on shape…</b> lets you pick a shape to centre the crop on.</p>
 
           <button id="btnAlign" type="button" class="wide" title="Line up as many edges as possible">Align nearest edges</button>
           <p class="hint" data-help="alignHead"><b>Align nearest edges</b> moves the pattern, and resizes it up to ~15% if that lines up more edges.</p>
@@ -144,10 +148,11 @@
       <div class="pane" id="pane-photo" role="tabpanel" aria-labelledby="tab-photo" hidden>
         <section class="group" id="photoAddGroup">
           <h2>Add a photo</h2>
-          <p class="hint top" id="photoSelHint"></p>
-          <button id="btnAddPhoto" type="button" class="wide primary">Add photo…</button>
+          <p class="hint" data-help>Press <b>Add photo</b>, then click a shape. Click more touching shapes to spread one photo across them. Then choose an image.</p>
+          <button id="btnAddPhoto" type="button" class="wide primary">Add photo</button>
+          <p class="hint warn" id="photoSelHint" hidden></p>
           <input type="file" id="photoFile" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" hidden>
-          <p class="hint" data-help>You can also drop an image file onto a shape. JPG, PNG or WebP.</p>
+          <p class="hint" data-help>You can also drop an image file straight onto a shape. JPG, PNG or WebP.</p>
         </section>
 
         <section class="group" id="photoEditGroup" hidden>

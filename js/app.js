@@ -407,11 +407,10 @@ function zoneText() {
 function gapHint() {
   const el = $('gapHint'), lim = limitsOf(), g = gapOf();
   const capped = g !== S.gap;
-  el.className = 'hint warn';
-  el.hidden = !capped;
+  el.className = 'hint' + (capped ? ' warn' : '');
   const u = unitWord();
-  el.textContent = capped ? `Using ${g} ${u}: this zone and pattern size allow ${lim.min}–${lim.max} ${u} (you set ${S.gap} ${u}). It returns to ${S.gap} ${u} when that fits again.` : '';
-  $('gapHelp').textContent = `Space between shapes and the outer margin; corners round to half the gap. ${lim.min}–${lim.max} ${u} at this zone size.`;
+  el.textContent = capped ? `Using ${g} ${u}: this zone and pattern size allow ${lim.min}–${lim.max} ${u} (you set ${S.gap} ${u}). It returns to ${S.gap} ${u} when that fits again.`
+    : `${lim.min}–${lim.max} ${u} at this zone size.`;
 }
 
 function banner() {
@@ -426,6 +425,15 @@ function banner() {
     b.className = 'banner info'; b.hidden = false;
     b.innerHTML = `<span><b>Focus point:</b> click an important part of the photo, like a face. The photo re-frames to keep every focus point clear of gaps and edges.</span><button id="pkX">Cancel</button>`;
     $('pkX').onclick = () => { photoMode = null; render(); };
+    return;
+  }
+  if (activeTab === 2 && photoMode === 'add') {
+    b.className = 'banner info'; b.hidden = false;
+    const n = photoSel.length;
+    b.innerHTML = `<span><b>New photo:</b> click a shape. Click more touching shapes to spread one photo across them (${n} selected).</span>` +
+      `<button class="primary" id="pkA" ${n ? '' : 'disabled'}>Choose image…</button><button id="pkX">Cancel</button>`;
+    $('pkA').onclick = () => { replaceTarget = null; $('photoFile').click(); };
+    $('pkX').onclick = () => { photoMode = null; photoSel = []; render(); };
     return;
   }
   if (activeTab === 2 && photoMode === 'shapes') {
@@ -752,7 +760,8 @@ function drawHover(id) {
   if ((activeTab === 1 || activeTab === 3) && own.has(id)) ids = [];  // photo shapes take no colour or text
   if (activeTab === 3 && id && textSel && textSel.kind === 'shape' && textSel.id === id) ids = [];
   if (activeTab === 3 && textMode !== 'shape' && !S.texts.some(t => t.shape === id)) ids = [];  // empty shapes only light up after 'Add text to a shape'
-  if (activeTab === 2 && own.has(id) && photoMode !== 'shapes') {    // hovering a photo outlines all of it
+  if (activeTab === 2 && !own.has(id) && photoMode !== 'add' && photoMode !== 'shapes') ids = [];  // empty shapes only light up after 'Add photo'
+  if (activeTab === 2 && own.has(id) && photoMode !== 'shapes' && photoMode !== 'add') {    // hovering a photo outlines all of it
     const pid = own.get(id);
     ids = pid === activePhoto ? [] : [...own].filter(([, v]) => v === pid).map(([k]) => k);
   }
@@ -1016,7 +1025,7 @@ $('showConflicts').onchange = e => { UI.conflicts = e.target.checked; saveUI(); 
 // ---------------- photos ----------------
 let photoSel = [];          // shape ids selected on the Photo tab
 let activePhoto = null;     // id of the photo being edited
-let photoMode = null;       // null | 'focus' (next click sets the focus point) | 'shapes' (choosing its shapes)
+let photoMode = null;       // null | 'add' (choosing shapes for a new photo) | 'focus' (next click sets the focus point) | 'shapes' (choosing its shapes)
 let replaceTarget = null;   // photo id when the file picker is replacing an image
 
 // Placed photos for this render: [{ p, pl }] (pl from PH.place)
@@ -1174,14 +1183,15 @@ function syncPhotoPanel() {
   const placed = last.photos || [];
   const act = photoById(activePhoto);
   if (activePhoto && !act) activePhoto = null;
-  $('photoAddGroup').hidden = !!act && photoMode !== 'shapes';
+  $('photoAddGroup').hidden = !!act && photoMode !== 'shapes' && photoMode !== 'add';
   $('photoEditGroup').hidden = !act || photoMode === 'shapes';
   const n = photoSel.length;
-  $('photoSelHint').textContent = n
-    ? `${n} shape${n > 1 ? 's' : ''} selected. Shift-click a touching shape to add it.${photoSel.some(id => photoOwners(placed).has(id)) ? ' Shapes that already hold a photo will move to the new one.' : ''}`
-    : 'Click a shape to put a photo in it. Shift-click touching shapes to spread one photo across them.';
-  $('btnAddPhoto').disabled = !n;
-  $('btnAddPhoto').textContent = n ? `Add photo to ${n > 1 ? `these ${n} shapes` : 'this shape'}…` : 'Select shapes to add a photo';
+  const adding = photoMode === 'add';
+  const moving = adding && photoSel.some(id => photoOwners(placed).has(id));
+  $('photoSelHint').hidden = !moving;
+  $('photoSelHint').textContent = moving ? 'Shapes that already hold a photo will move to the new one.' : '';
+  $('btnAddPhoto').classList.toggle('active', adding);
+  $('btnAddPhoto').textContent = !adding ? 'Add photo' : n ? `Choose image for ${n > 1 ? `these ${n} shapes` : 'this shape'}…` : 'Click shapes…';
   if (act) {
     const x = placed.find(q => q.p.id === act.id), f = PH.FILES.get(act.fid);
     $('photoThumb').src = f ? f.url : '';
@@ -1230,13 +1240,17 @@ function selectPhoto(id) {
   render();
 }
 
-$('btnAddPhoto').onclick = () => { replaceTarget = null; $('photoFile').click(); };
+$('btnAddPhoto').onclick = () => {
+  if (photoMode !== 'add') { photoMode = 'add'; photoSel = []; activePhoto = null; render(); return; }
+  if (photoSel.length) { replaceTarget = null; $('photoFile').click(); }
+  else { photoMode = null; render(); }
+};
 $('btnPhotoReplace').onclick = () => { replaceTarget = activePhoto; $('photoFile').click(); };
 $('photoFile').onchange = e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
   if (replaceTarget) addPhotoFile(file, null, replaceTarget);
-  else addPhotoFile(file, photoSel);
+  else { const ids = photoSel; photoMode = null; addPhotoFile(file, ids); }
 };
 $('btnPhotoDelete').onclick = () => activePhoto && deletePhoto(activePhoto);
 $('btnPhotoDone').onclick = () => { activePhoto = null; photoMode = null; render(); };
@@ -1270,7 +1284,7 @@ stage.addEventListener('drop', e => {
   const sid = el && el.getAttribute && el.getAttribute('data-sid');
   const pid = el && el.getAttribute && el.getAttribute('data-photo');
   if (pid) { addPhotoFile(file, null, pid); return; }                      // onto a photo: replace its image
-  if (photoSel.length && activeTab === 2 && (!sid || photoSel.includes(sid))) { addPhotoFile(file, photoSel); return; }
+  if (photoSel.length && activeTab === 2 && (!sid || photoSel.includes(sid))) { const ids = photoSel; photoMode = null; addPhotoFile(file, ids); return; }
   if (sid) { addPhotoFile(file, [sid]); return; }
   flash('Drop the photo onto a shape.');
 });
@@ -1944,7 +1958,7 @@ function photoPointerDown(e) {
     else flash('Click inside the selected photo to set its focus point.');
     return;
   }
-  if (photoMode === 'shapes') { if (sid) { togglePhotoShape(sid); render(); } return; }
+  if (photoMode === 'shapes' || photoMode === 'add') { if (sid) { togglePhotoShape(sid); render(); } return; }
   if (pid && !e.shiftKey) {
     // select the photo and start moving it
     if (activePhoto !== pid) { activePhoto = pid; photoSel = []; }
@@ -1954,11 +1968,7 @@ function photoPointerDown(e) {
     render();
     return;
   }
-  if (sid) {
-    activePhoto = null;
-    if (e.shiftKey) togglePhotoShape(sid);
-    else photoSel = photoSel.length === 1 && photoSel[0] === sid ? [] : [sid];
-  } else { photoSel = []; activePhoto = null; }
+  photoSel = []; activePhoto = null;   // empty shapes take a photo only after 'Add photo'
   render();
 }
 function photoPointerMove(e) {

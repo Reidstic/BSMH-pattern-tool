@@ -17,6 +17,18 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.6] – 2026-12-07
+
+### Changed
+- **Photo tab works like the Text tab:** press Add photo, click a shape (click
+  more touching shapes to spread one photo across them), then choose an image.
+  Shift is no longer needed. Empty shapes only react after pressing Add photo.
+  The instructions moved into the section's "?".
+- Gap range (e.g. "6–40 px at this zone size") is always shown under the slider.
+- Alignment "?" covers every control: arrows, Center, both Fit buttons, Fit to
+  shapes, Center on shape, Align nearest edges and Stretch to 4th edge.
+- More space between the header logo and "Pattern Studio".
+
 ## [0.4.5] – 2026-12-07
 
 ### Changed
