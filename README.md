@@ -19,9 +19,9 @@ The tool is organised in tabs: **Pattern**, **Color**, **Photo**, **Text** and *
 
 ## Using it
 
+- **Canvas:** the final size of the area the pattern fills, in **pixels** (Digital) or **inches** (Print), switched at the top of the panel. Each unit has its own presets, and any custom size works, for example a 4 × 5 in window inside a letter flyer. In inch mode gaps are whole points. Switching units converts at 300 ppi and keeps the crop. The studio always previews in RGB. **Rounded corners** (on by default) round the canvas with radius 1.5 × gap, concentric with the corners of the shapes beside it; the corners are transparent in PNG and SVG and unprinted in the PDF.
 - **Pattern:** choose one of the seven foundational patterns (01–07) or three newer ones: 08 Octagon & Square, 09 Orange Peel and 10 Crosses. Keys 1–9 and 0 pick a pattern.
-- **Canvas:** the final size of the area the pattern fills, in **pixels** (Digital) or **inches** (Print), switched at the top of the panel. Each unit has its own presets, and any custom size works, for example a 4 × 5 in window inside a letter flyer. In inch mode gaps are whole points. Switching units converts at 300 ppi and keeps the crop. The studio always previews in RGB.
-- **Gap:** the space between shapes and the outer margin, in whole pixels. Corner rounding is always half the gap. Limits scale with the zone's short edge: 6–40px at 1080px (`GAP_MIN_1080` / `GAP_MAX_1080` in `js/geometry.js`). The gap is never more than half the smallest shape's width. The value you set is remembered and used whenever it fits.
+- **Gap:** the space between shapes and the outer margin, in whole pixels. Outside corners round to half the gap; inside corners (crosses, chevrons, shapes wrapping a frame) round to 1.5 × gap so they're concentric with the corner nested into them. Limits scale with the zone's short edge: 6–40px at 1080px (`GAP_MIN_1080` / `GAP_MAX_1080` in `js/geometry.js`). The gap is never more than half the smallest shape's width. The value you set is remembered and used whenever it fits.
 - **Pattern size:** 100% is the size each pattern starts at in an HD zone, and it scales with the zone's short edge. Scroll on the preview to resize around the cursor.
 - **Rotation:** a dial that snaps to the allowed angles. Those are multiples of 90°, plus the angles that line up with the pattern's own lines. Angles that would look identical because the pattern is symmetric are left out.
 - **Alignment:** drag the preview. Pattern lines and corners snap onto the crop edges as you drag (hold Shift to lock the direction instead).
@@ -40,7 +40,7 @@ There are four styles from the guidelines (§3.7), plus one new style:
 2. Primary tints (BS Blue, MH Blue or Green) on white
 3. Accent monochrome on white
 4. Accent harmony on white
-5. **Palette mix** (new, not yet in the guidelines): three colors from across the brand, all three tints. The palettes are Cool (BS Blue, Aqua, Chartreuse), Warm (Yellow, Orange, Violet), Fresh (Green, Chartreuse, Yellow) and Calm (MH Blue, Aqua, Navy, with no Navy 100). Neighbours always change tint, but a color can sit next to itself in another tint.
+5. **Palette mix** (Advanced; new, not yet in the guidelines): three colors from across the brand, all three tints. The palettes are Cool (BS Blue, Aqua, Chartreuse), Warm (Yellow, Orange, Violet), Fresh (Green, Chartreuse, Yellow) and Calm (MH Blue, Aqua, Navy, with no Navy 100). Neighbours always change tint, but a color can sit next to itself in another tint.
 
 **Randomize** follows the tint and color rules in `js/color.js`. Click shapes to pick colors by hand; hand-picked colors survive Randomize. Rule breaks are outlined on the preview. Orange dashes mark a warning: 100 tints touching, a color next to itself in Harmony, or a repeated 100 in Harmony. Yellow dots mark a caution: lighter (200 or 300) tints touching.
 
@@ -49,7 +49,7 @@ There are four styles from the guidelines (§3.7), plus one new style:
 ## Photo
 
 - Press **Add photo to shapes**, click a shape (click more touching shapes to spread one photo across them), then **Choose image…**. You can also drop an image file straight onto a shape.
-- Or press **Draw photo frame** and drag a rectangle, like a text frame: it snaps to pattern lines, cuts the pattern, gets the same rounded corners, and holds one photo. Drag its handles to resize it, or use **Redraw frame**. Frames (text, logo and photo) can touch but not overlap. One photo can only cover shapes that touch each other.
+- Or press **Draw photo frame** and drag a rectangle, like a text frame: it snaps to pattern lines, cuts the pattern, gets the same rounded corners, and holds one photo. Drag its handles to resize it, drag the round grip above it to move it, or use **Redraw frame**. Frames (text, logo and photo) can touch but not overlap. One photo can only cover shapes that touch each other.
 - The photo always fills its shapes completely. Drag to move it, scroll or use the slider to zoom (100–400%). It can never be moved far enough to leave a gap.
 - **Focus points (up to 3):** click the most important parts of the photo, like faces. The photo is moved so every point sits as comfortably as possible inside the shapes (Re-frame does it again after manual moves), and the tool warns when a point falls in a gap, outside the shapes, or close to a shape's edge.
 - The selected photo shows its effective resolution: in ppi. In Print it reads in dpi at print size (aim for 300, at least 150). In Digital it's on the usual 72 ppi screen basis: a photo at its real size is 72 ppi, and a 2× PNG needs 144.
@@ -57,6 +57,7 @@ There are four styles from the guidelines (§3.7), plus one new style:
 - Shapes holding a photo are left out of the color rules and Randomize. They keep a color underneath, which comes back if the photo is deleted.
 - No photo treatments (black and white, duotone, tints): photos are used as they are.
 - Photos are saved in this browser (IndexedDB), not in the page link. Switching to another pattern leaves them in the list, unplaced.
+- Small cut pieces are outlined in orange while you place frames, as on the Text tab. Each photo in **Photos in this design** has its own delete button. Keys: P adds a photo to shapes, B draws a photo frame.
 - Export: PNG and SVG embed the photos cropped to their shapes; the print PDF embeds them in RGB with an sRGB profile, at up to 300 ppi, for the printer to convert to CMYK.
 
 ## Text
@@ -95,13 +96,16 @@ Text and both frames are saved in the page link.
 Pixel zones export:
 - **PNG:** 1× or 2×.
 - **SVG:** vector, RGB.
+- **Transparent background** (PNG and SVG): leaves out the background color.
 
 Inch zones export:
 - **PDF for print:** vector, brand CMYK values, at the zone's exact size. Marked as a CMYK document (CMYK blending space and a US Web Coated SWOP output intent) so Illustrator and Acrobat open it in CMYK. No bleed: shapes always sit inside the edge by half the gap.
 
 ## Undo and shortcuts
 
-Undo and redo (header buttons, ⌘Z / ⇧⌘Z, or Ctrl+Z / Ctrl+Y) cover every change. The keyboard button in the header, or the **?** key, opens the full shortcut guide. Shift + drag locks the move to 0°, 45° or 90°.
+Undo and redo (header buttons, ⌘Z / ⇧⌘Z, or Ctrl+Z / Ctrl+Y) cover every change. The **i** button in the header opens **About, shortcuts & settings** (the **?** key opens it on Shortcuts).
+
+**Advanced features** (Settings tab, saved in this browser) shows options still waiting for brand approval; today that's the Palette mix color style. Designs that already use one keep showing it with the setting off. To hide another feature later, add it to `ADVANCED` in `js/app.js` and check `advShown(id)` where it's shown. Shift + drag locks the move to 0°, 45° or 90°.
 
 ## Running locally
 
@@ -143,6 +147,8 @@ Every change within a milestone is a patch bump (0.1.8 → 0.1.9). Each change g
 - **02, 05, 06, 07** are true lattices and repeat in both directions.
 - **01 and 03** are horizontal bands. They repeat sideways and stack vertically band on band.
 - **04 (woven)** keeps its centre row and repeats the woven chevron rows outward above and below.
+
+The engine cuts shapes at the canvas edge and around frames, joins the pieces back together and insets them by half the gap (an exact mitered offset built from convex pieces), then rounds the corners. Coordinates are snapped to a 1/4096 px grid first so traced points that differ only by noise line up. `node tools/fuzz-frames.mjs [seed] [count]` checks thousands of random layouts for lost shapes.
 
 Patterns 08–10 are generated in `js/patterns-extra.js`, so there are no reference SVGs for them. Orange Peel (09) is made of circular arcs. It gives the engine an exact inset outline (`insetPolys`), so the gaps stay even along the curves.
 

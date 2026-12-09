@@ -53,6 +53,8 @@ export function cleanPoly(p, tol = 1e-6) {
       const cr = cross(abx, aby, bcx, bcy) / (lab * lbc);
       const dot = abx * bcx + aby * bcy;
       if (Math.abs(cr) < 1e-9 && dot > 0) { q.splice(i, 1); changed = true; break; }
+      // a spike: the outline runs out to b and straight back (zero width)
+      if (dot < 0 && Math.abs(cross(abx, aby, bcx, bcy)) / Math.max(lab, lbc) < 1e-4) { q.splice(i, 1); changed = true; break; }
     }
   }
   return q;
@@ -92,11 +94,17 @@ export function clipRect(p, x0, y0, x1, y1) {
 }
 
 // ---------- convex decomposition (ear clipping + Hertel–Mehlhorn merge) ----------
-function pointInTri(p, a, b, c) {
+// strict: only points inside; closed: also points on the edges (but not
+// points sitting on a, b or c themselves)
+function pointInTri(p, a, b, c, closed = false) {
   const d1 = cross(b[0] - a[0], b[1] - a[1], p[0] - a[0], p[1] - a[1]);
   const d2 = cross(c[0] - b[0], c[1] - b[1], p[0] - b[0], p[1] - b[1]);
   const d3 = cross(a[0] - c[0], a[1] - c[1], p[0] - c[0], p[1] - c[1]);
-  return d1 > EPS && d2 > EPS && d3 > EPS;
+  if (!closed) return d1 > EPS && d2 > EPS && d3 > EPS;
+  const same = q => Math.abs(q[0] - p[0]) < 1e-9 && Math.abs(q[1] - p[1]) < 1e-9;
+  if (same(a) || same(b) || same(c)) return false;
+  const e = -1e-7 * Math.max(1, Math.abs(d1) + Math.abs(d2) + Math.abs(d3));
+  return d1 >= e && d2 >= e && d3 >= e;
 }
 export function convexParts(poly) {
   const p = cleanPoly(orient(poly));
@@ -104,16 +112,25 @@ export function convexParts(poly) {
   const idx = p.map((_, i) => i);
   const tris = [];
   let guard = 0;
-  while (idx.length > 3 && guard++ < 1000) {
-    let cut = false;
+  // Ear clipping. An ear is rejected if any other vertex lies in it or on its
+  // edges: a vertex on the new diagonal (common in grid patterns like the
+  // crosses) would otherwise let the triangle cover area outside the shape.
+  // Only if no such ear exists is the strict test used as a fallback.
+  const findEar = closed => {
     for (let k = 0; k < idx.length; k++) {
       const ia = idx[(k + idx.length - 1) % idx.length], ib = idx[k], ic = idx[(k + 1) % idx.length];
       const a = p[ia], b = p[ib], c = p[ic];
       if (cross(b[0] - a[0], b[1] - a[1], c[0] - b[0], c[1] - b[1]) <= EPS) continue;
-      if (idx.some(j => j !== ia && j !== ib && j !== ic && pointInTri(p[j], a, b, c))) continue;
-      tris.push([ia, ib, ic]); idx.splice(k, 1); cut = true; break;
+      if (idx.some(j => j !== ia && j !== ib && j !== ic && pointInTri(p[j], a, b, c, closed))) continue;
+      return k;
     }
-    if (!cut) break;
+    return -1;
+  };
+  while (idx.length > 3 && guard++ < 1000) {
+    let k = findEar(true);
+    if (k < 0) k = findEar(false);
+    if (k < 0) break;
+    tris.push([idx[(k + idx.length - 1) % idx.length], idx[k], idx[(k + 1) % idx.length]]); idx.splice(k, 1);
   }
   if (idx.length === 3) tris.push(idx.slice());
   // greedy merge of neighbouring pieces while the union stays convex
@@ -165,7 +182,7 @@ export function mergePieces(pieces) {
   for (const g of groups) {
     const raw = g.segs.flatMap(s => [s[0], s[1]]).sort((a, b) => a - b);
     const ts = [];
-    for (const t of raw) if (!ts.length || t - ts[ts.length - 1] > 1e-6) ts.push(t);
+    for (const t of raw) if (!ts.length || t - ts[ts.length - 1] > 1e-4) ts.push(t);   // same tolerance as near() below
     const snap = t => ts.reduce((b, v) => Math.abs(v - t) < Math.abs(b - t) ? v : b, ts[0]);
     for (const s of g.segs) { s[0] = snap(s[0]); s[1] = snap(s[1]); }
     for (let k = 0; k < ts.length - 1; k++) {
@@ -305,7 +322,61 @@ function insetConcave(p, d) {
 // Returns a list of polygons (a shape can pinch off into more than one).
 export function inset(p, d) {
   if (isConvex(p)) { const q = insetConvex(p, d); return q.length >= 3 ? [q] : []; }
-  return insetConcave(p, d);
+  return insetMitered(p, d);
+}
+
+// Convex polygon C minus convex polygon R (both CCW), as convex pieces.
+function minusConvex(C, R) {
+  const out = [];
+  let rest = C;
+  for (let i = 0; i < R.length && rest.length >= 3; i++) {
+    const A = R[i], B = R[(i + 1) % R.length];
+    const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy);
+    if (L < 1e-12) continue;
+    const nx = -dy / L, ny = dx / L, c = nx * A[0] + ny * A[1];     // inside R: n·x >= c
+    const outside = cleanPoly(clipHalfPlane(rest, nx, ny, c));
+    if (outside.length >= 3 && signedArea(outside) > 1e-9 && thickness(outside) > 1e-6) out.push(outside);
+    rest = clipHalfPlane(rest, -nx, -ny, -c);
+  }
+  return out;
+}
+
+// Exact mitered inset of a simple (possibly concave) polygon: the polygon
+// minus a strip of width d along every edge, minus the miter patch at every
+// inside corner. Built from convex pieces and merged back into loops.
+function insetMitered(poly, d) {
+  const p = cleanPoly(orient(poly));
+  const n = p.length, cutters = [];
+  const nrm = (A, B) => { const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1; return [-dy / L, dx / L]; };
+  for (let i = 0; i < n; i++) {
+    const A = p[i], B = p[(i + 1) % n], [nx, ny] = nrm(A, B);
+    cutters.push([A, B, [B[0] + nx * d, B[1] + ny * d], [A[0] + nx * d, A[1] + ny * d]]);
+    // inside corner at B: the patch between the two strips up to the miter point
+    const C = p[(i + 2) % n], [mx, my] = nrm(B, C);
+    const turn = cross(B[0] - A[0], B[1] - A[1], C[0] - B[0], C[1] - B[1]);
+    if (turn < -1e-12) {
+      const k = d / Math.max(0.05, 1 + nx * mx + ny * my);
+      const M = [B[0] + (nx + mx) * k, B[1] + (ny + my) * k];
+      cutters.push([B, [B[0] + mx * d, B[1] + my * d], M, [B[0] + nx * d, B[1] + ny * d]].reverse());
+    }
+  }
+  const boxes = cutters.map(bbox);
+  let pieces = [];
+  for (const part of convexParts(p)) {
+    let cur = [orient(part)];
+    cutters.forEach((R, ri) => {
+      const rb = boxes[ri], next = [];
+      for (const c of cur) {
+        const cb = bbox(c);
+        if (cb[2] < rb[0] || cb[0] > rb[2] || cb[3] < rb[1] || cb[1] > rb[3]) { next.push(c); continue; }
+        next.push(...minusConvex(c, orient(R)));
+      }
+      cur = next;
+    });
+    pieces.push(...cur);
+  }
+  if (!pieces.length) return [];
+  return mergePieces(pieces).flatMap(splitTouching).filter(q => q.length >= 3 && signedArea(q) > 1e-9);
 }
 
 // ---------- round corners ----------
@@ -340,9 +411,12 @@ function dropTinyEdges(p, minLen) {
   return p;
 }
 
-// radiusAt(V): optional per-corner radius (e.g. concentric corners around a text frame)
+// radiusAt(V): optional per-corner radius (e.g. concentric inside corners)
 export function roundedPath(p, r, fmt = v => +v.toFixed(3), radiusAt = null) {
   p = dropTinyEdges(p, Math.max(0.05, r * 0.15));
+  return roundedPathRaw(p, r, fmt, radiusAt);
+}
+function roundedPathRaw(p, r, fmt, radiusAt) {
   const n = p.length;
   const corners = [];
   for (let i = 0; i < n; i++) {
@@ -590,6 +664,47 @@ function pointIn([x, y], p) {
 // A loop that passes through the same point twice (two pieces touching only
 // at a corner, e.g. a cross whose middle a frame cut away) is split there into
 // separate loops; insetting a figure-8 as one loop would lose both pieces.
+// Concentric inside corners. Every inside (concave) corner is rounded with
+// radius h + g: that's concentric with an outside corner (radius h) nested
+// into it across the gap, so the gap keeps an even width around the bend:
+// crosses, chevrons, and shapes wrapping a frame's corner. Outside corners
+// keep radius h. A corner only counts if the edge turns by more than ~15°
+// (points along a curve don't).
+function concentricCorners(segments, g, h) {
+  const MIN_TURN = 0.26, ck = V => V[0].toFixed(3) + ',' + V[1].toFixed(3);
+  const cornersOf = poly => {
+    const n = poly.length, sgn = Math.sign(signedArea(poly)) || 1, out = [];
+    for (let i = 0; i < n; i++) {
+      const A = poly[(i + n - 1) % n], V = poly[i], B = poly[(i + 1) % n];
+      let ix = V[0] - A[0], iy = V[1] - A[1]; const li = Math.hypot(ix, iy);
+      let ox = B[0] - V[0], oy = B[1] - V[1]; const lo = Math.hypot(ox, oy);
+      if (li < 1e-9 || lo < 1e-9) continue;
+      ix /= li; iy /= li; ox /= lo; oy /= lo;
+      const turn = Math.atan2(cross(ix, iy, ox, oy), ix * ox + iy * oy) * sgn;   // > 0 convex, < 0 concave
+      if (Math.abs(turn) < MIN_TURN) continue;
+      out.push({ V, turn });
+    }
+    return out;
+  };
+  const segCorners = segments.map(sg => cornersOf(sg.poly));
+  segments.forEach((sg, i) => {
+    const big = new Set();
+    for (const c of segCorners[i]) if (c.turn < 0) big.add(ck(c.V));
+    sg.d = roundedPath(sg.poly, h, undefined, big.size ? V => (big.has(ck(V)) ? h + g : null) : null);
+  });
+}
+
+// Frame edges meant to be the same line (two touching frames, or a frame on
+// the canvas edge) can differ by a hair when they snap to pattern lines that
+// were traced a hair apart. Cutting at both leaves a hairline strip that the
+// merge can't rejoin, so edges within 0.001 are made identical first.
+function unifyEdges(brs, mask) {
+  const tol = 1e-3;
+  const fix = (vals, ref) => v => { for (const r of ref) if (Math.abs(r - v) < tol) return r; ref.push(v); return v; };
+  const fx = fix([], [mask[0], mask[2]]), fy = fix([], [mask[1], mask[3]]);
+  return brs.map(r => r && [fx(r[0]), fy(r[1]), fx(r[2]), fy(r[3])]);
+}
+
 function splitTouching(loop) {
   const n = loop.length, e = 1e-6;
   for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
@@ -616,16 +731,15 @@ export function buildPattern(st) {
   // the artwork: shapes under it are cut away, and it gets the same offset
   // and rounded corners as every shape.
   const boxList = st.boxes || (st.box ? [st.box] : []);
-  const brs = boxList.map(b => boxRect(b, mask));
-  // Where a shape wraps around a frame corner, its inside corner is rounded
-  // concentric with the frame's corner: radius = h (frame) + g (gap).
-  const wrapCorners = [];
-  for (const r of brs) if (r) wrapCorners.push([r[0] - h, r[1] - h], [r[2] + h, r[1] - h], [r[2] + h, r[3] + h], [r[0] - h, r[3] + h]);
-  const tolC = Math.max(1e-3, g * 1e-3);
-  const radiusAt = wrapCorners.length ? V => (wrapCorners.some(c => Math.abs(c[0] - V[0]) < tolC && Math.abs(c[1] - V[1]) < tolC) ? h + g : null) : null;
+  // Snap shapes and frames to a fine grid (1/4096 px) before cutting, so
+  // points that differ only by tracing or rounding noise become identical and
+  // every later step agrees on which edges coincide.
+  const Q = v => Math.round(v * 4096) / 4096;
+  const brs = unifyEdges(boxList.map(b => boxRect(b, mask)), mask).map(r => r && r.map(Q));
   for (const s of shapes) {
     const pieces = [];
-    for (const part of s.parts) {
+    for (const part0 of s.parts) {
+      const part = part0.map(([x, y]) => [Q(x), Q(y)]);
       const c = cleanPoly(clipRect(part, ...mask));
       if (!(c.length >= 3 && signedArea(c) > 1e-6)) continue;
       let cur = [c];
@@ -633,11 +747,11 @@ export function buildPattern(st) {
         if (!br) continue;
         const next = [];
         for (const q0 of cur) for (const q of minusRect(q0, br)) {
+          // every piece is kept, however thin: a hairline strip can be what
+          // joins two parts of a shape (e.g. between two touching frames).
+          // Zero-width spikes it leaves after merging are removed by cleanPoly.
           const cq = cleanPoly(q);
-          // skip hairline slivers left when a frame edge sits a rounding error
-          // off a pattern line: merged back in, they form zero-width spikes
-          // that make the inset (and so the whole shape) disappear
-          if (cq.length >= 3 && signedArea(cq) > 1e-6 && thickness(cq) > 1e-3) next.push(cq);
+          if (cq.length >= 3 && signedArea(cq) > 1e-9) next.push(cq);
         }
         cur = next;
       }
@@ -672,10 +786,12 @@ export function buildPattern(st) {
       }
       inners.forEach((inner, m) => {
         const id = s.id + (loops.length > 1 ? `#${k}` : '') + (inners.length > 1 ? `.${m}` : '');
-        segments.push({ id, shapeId: s.id, whole: whole && inners.length === 1, clip: loop, poly: inner, d: roundedPath(inner, h, undefined, radiusAt), thick: thickness(inner) });
+        segments.push({ id, shapeId: s.id, whole: whole && inners.length === 1, clip: loop, poly: inner, thick: thickness(inner) });
       });
     });
   }
+  const boxPolys = brs.map(br => br && [[br[0] + h, br[1] + h], [br[2] - h, br[1] + h], [br[2] - h, br[3] - h], [br[0] + h, br[3] - h]]);
+  concentricCorners(segments, g, h);
   const ref = segments.filter(s => s.whole).map(s => s.thick).sort((a, b) => a - b);
   const all = segments.map(s => s.thick).sort((a, b) => a - b);
   const pool = ref.length >= 3 ? ref : all;
@@ -687,9 +803,9 @@ export function buildPattern(st) {
   const floor = Math.min(st.W, st.H) * 0.045;
   for (const s of segments) { s.tiny = !s.whole && s.thick < median * 0.3 && s.thick < floor; if (s.tiny) tiny++; }
   const maxGap = gapLimit(st);
-  const boxes = brs.map(br => {
+  const boxes = brs.map((br, i) => {
     if (!br) return null;
-    const poly = [[br[0] + h, br[1] + h], [br[2] - h, br[1] + h], [br[2] - h, br[3] - h], [br[0] + h, br[3] - h]];
+    const poly = boxPolys[i];
     return poly[1][0] - poly[0][0] > 1e-6 && poly[2][1] - poly[1][1] > 1e-6 ? { rect: br, poly, d: roundedPath(poly, h) } : null;
   });
   return { segments, shapes, mask, removed, tiny, maxGap, gapTooBig: g > maxGap, boxes, box: boxes[0] || null };

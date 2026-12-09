@@ -6,11 +6,12 @@ import { SRGB_ICC_B64 } from './srgb.js';
 // shapes: [{ d, hex, cmyk }], bg: { hex, cmyk }
 // photos: [{ x, y, w, h, dataURL, jpeg, pw, ph, clip: [d...], canvas }] (see photos.js)
 // extras: [{ d, fill: {hex,cmyk} } | { d, stroke: {hex,cmyk}, width }] — text box and text outlines
-export function toSVG({ W, H, bg, shapes, extras = [], photos = [], title = 'BSMH pattern' }) {
+// radius: rounded canvas corners (0 = square); clear: no background (transparent)
+export function toSVG({ W, H, bg, radius = 0, clear = false, shapes, extras = [], photos = [], title = 'BSMH pattern' }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">` +
     `<title>${title}</title>` +
     (photos.length ? '<defs>' + photos.map((p, i) => `<clipPath id="photo${i}">${p.clip.map(d => `<path d="${d}"/>`).join('')}</clipPath>`).join('') + '</defs>' : '') +
-    `<rect width="${W}" height="${H}" fill="${bg.hex}"/>` +
+    (clear ? '' : `<rect width="${W}" height="${H}"${radius > 0 ? ` rx="${radius}" ry="${radius}"` : ''} fill="${bg.hex}"/>`) +
     shapes.map(s => `<path d="${s.d}" fill="${s.hex}"/>`).join('') +
     extras.map(e => (e.stroke ? `<path d="${e.d}" fill="none" stroke="${e.stroke.hex}" stroke-width="${e.width}"/>` : `<path d="${e.d}" fill="${e.fill.hex}"${e.evenodd ? ' fill-rule="evenodd"' : ''}/>`)).join('') +
     photos.map((p, i) => `<image clip-path="url(#photo${i})" x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" preserveAspectRatio="none" href="${p.dataURL}" xlink:href="${p.dataURL}"/>`).join('') +
@@ -44,6 +45,11 @@ export function toPNG(svg, W, H, scale = 1, photos = []) {
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not draw the pattern')); };
     img.src = url;
   });
+}
+
+// A rounded rectangle as path data (M, L, A only, like the shapes).
+function roundRectPath(W, H, r) {
+  return `M${r} 0L${W - r} 0A${r} ${r} 0 0 1 ${W} ${r}L${W} ${H - r}A${r} ${r} 0 0 1 ${W - r} ${H}L${r} ${H}A${r} ${r} 0 0 1 0 ${H - r}L0 ${r}A${r} ${r} 0 0 1 ${r} 0Z`;
 }
 
 // ---- PDF ----
@@ -85,12 +91,12 @@ function pathToPdf(d, f) {
   return out;
 }
 
-export function toPDF({ W, H, bg, shapes, extras = [], photos = [], ppi = 300, title = 'BSMH pattern' }) {
+export function toPDF({ W, H, bg, radius = 0, shapes, extras = [], photos = [], ppi = 300, title = 'BSMH pattern' }) {
   const s = 72 / ppi, Wpt = W * s, Hpt = H * s;
   const f = v => (Math.round(v * 1000) / 1000).toString();
   const k = c => c.map(v => f(v / 100)).join(' ') + ' k\n';
   let content = `q\n${f(s)} 0 0 ${f(-s)} 0 ${f(Hpt)} cm\n`;
-  content += k(bg.cmyk) + `0 0 ${f(W)} ${f(H)} re f\n`;
+  content += k(bg.cmyk) + (radius > 0 ? pathToPdf(roundRectPath(W, H, Math.min(radius, W / 2, H / 2)), f) + 'f\n' : `0 0 ${f(W)} ${f(H)} re f\n`);
   // group shapes by colour to keep the file small
   const byColor = new Map();
   for (const sh of shapes) { const key = sh.cmyk.join(','); if (!byColor.has(key)) byColor.set(key, []); byColor.get(key).push(sh); }

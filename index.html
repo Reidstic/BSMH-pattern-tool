@@ -20,7 +20,7 @@
             <button type="button" class="tb" id="btnUndo" title="Undo (⌘Z / Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 20 20"><path d="M7 5L3 9l4 4"/><path d="M3 9h9a5 5 0 0 1 0 10h-2"/></svg></button>
             <button type="button" class="tb" id="btnRedo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="M13 5l4 4-4 4"/><path d="M17 9H8a5 5 0 0 0 0 10h2"/></svg></button>
             <span class="tb-sep" aria-hidden="true"></span>
-            <button type="button" class="tb" id="btnKeys" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg viewBox="0 0 20 20"><rect x="2" y="5" width="16" height="10" rx="2"/><path d="M5 8h1M8 8h1M11 8h1M14 8h1M6 12h8"/></svg></button>
+            <button type="button" class="tb" id="btnKeys" title="About, shortcuts & settings (?)" aria-label="About, shortcuts and settings"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v5"/><circle cx="10" cy="6.4" r=".6" fill="currentColor"/></svg></button>
             <div class="mode" id="unitList" role="radiogroup" aria-label="Output">
               <button type="button" role="radio" data-unit="px" title="Digital: pixels, exports PNG or SVG">Digital</button>
               <button type="button" role="radio" data-unit="in" title="Print: inches and points, exports a CMYK PDF">Print</button>
@@ -39,12 +39,6 @@
 
       <div class="pane" id="pane-pattern" role="tabpanel" aria-labelledby="tab-pattern">
         <section class="group">
-          <h2>Pattern</h2>
-          <div class="patterns" id="patternList" role="radiogroup" aria-label="Foundational pattern"></div>
-          <p class="pattern-name" id="patternName"></p>
-        </section>
-
-        <section class="group">
           <h2>Canvas</h2>
           <p class="hint" id="unitHint" data-help></p>
           <label class="field">
@@ -55,6 +49,14 @@
             <label class="field"><span id="zoneWLabel">Width (px)</span><input type="number" id="zoneW" min="50" max="20000" step="1"></label>
             <label class="field"><span id="zoneHLabel">Height (px)</span><input type="number" id="zoneH" min="50" max="20000" step="1"></label>
           </div>
+          <label class="check"><input type="checkbox" id="roundCorners"> Rounded corners</label>
+          <p class="hint" data-help><b>Rounded corners</b> round the canvas to match the shapes: each corner is concentric with the shape corner beside it. They export transparent in PNG and SVG, and unprinted in the PDF.</p>
+        </section>
+
+        <section class="group">
+          <h2>Pattern</h2>
+          <div class="patterns" id="patternList" role="radiogroup" aria-label="Foundational pattern"></div>
+          <p class="pattern-name" id="patternName"></p>
         </section>
 
         <section class="group">
@@ -292,6 +294,12 @@
           <p class="hint" id="fmtHint"></p>
         </section>
 
+        <section class="group" id="bgOpts">
+          <h2>Background</h2>
+          <label class="check"><input type="checkbox" id="expClear"> Transparent background</label>
+          <p class="hint" data-help>Leaves out the background color, so only the shapes, photos, text and logos are in the file. Handy for placing the pattern over something else.</p>
+        </section>
+
         <section class="group" id="pngOpts">
           <h2>Resolution</h2>
           <div class="chips" id="scaleList" role="radiogroup" aria-label="PNG resolution">
@@ -321,8 +329,37 @@
     </main>
   </div>
   <dialog id="keysDialog" aria-labelledby="keysTitle">
-    <div class="dlg-head"><h2 id="keysTitle">Keyboard shortcuts</h2><button type="button" class="tb" id="keysClose" aria-label="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></div>
-    <div id="keysBody"></div>
+    <div class="dlg-head">
+      <h2 id="keysTitle">Pattern Studio</h2>
+      <button type="button" class="tb" id="keysClose" aria-label="Close"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+    </div>
+    <div class="tabs dlg-tabs" role="tablist" aria-label="About, shortcuts and settings">
+      <button type="button" role="tab" id="dtab-about" aria-controls="dpane-about" aria-selected="true">About</button>
+      <button type="button" role="tab" id="dtab-keys" aria-controls="dpane-keys" aria-selected="false">Shortcuts</button>
+      <button type="button" role="tab" id="dtab-settings" aria-controls="dpane-settings" aria-selected="false">Settings</button>
+    </div>
+    <div class="dlg-pane" id="dpane-about" role="tabpanel" aria-labelledby="dtab-about">
+      <p class="lead">Make on-brand pattern graphics for the Bon Secours Mercy Health associate brand: social posts, screens, flyers and more.</p>
+      <ol class="steps">
+        <li><b>Pattern:</b> choose the canvas size, a foundational pattern, the gap and how it sits.</li>
+        <li><b>Color:</b> pick a color style and randomize until it feels right. Every option follows the brand color rules.</li>
+        <li><b>Photo:</b> fill shapes with photos, or draw a photo frame.</li>
+        <li><b>Text:</b> put a headline in a shape, or draw a frame for text and a logo.</li>
+        <li><b>Export:</b> PNG or SVG for screens, or a CMYK PDF for print.</li>
+      </ol>
+      <p class="hint">Look for the <span class="help-btn static" aria-hidden="true">?</span> beside a section for tips. Your design is saved in the link, so you can bookmark it or send it to someone. Photos stay in this browser.</p>
+      <p class="credits">Made by Matchstic for Bon Secours Mercy Health. Patterns, colors, type and logos follow the BSMH brand guidelines. <span id="aboutVersion"></span></p>
+    </div>
+    <div class="dlg-pane" id="dpane-keys" role="tabpanel" aria-labelledby="dtab-keys" hidden>
+      <div id="keysBody"></div>
+    </div>
+    <div class="dlg-pane" id="dpane-settings" role="tabpanel" aria-labelledby="dtab-settings" hidden>
+      <label class="switch-row">
+        <span><b>Advanced features</b><span class="sub">Shows features that are still waiting for brand approval. Designs that already use one keep working with this off.</span></span>
+        <input type="checkbox" id="advToggle" role="switch">
+      </label>
+      <ul class="adv-list" id="advList"></ul>
+    </div>
   </dialog>
   <script type="module" src="js/app.js"></script>
 </body>

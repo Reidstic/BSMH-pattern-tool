@@ -17,6 +17,38 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.12] – 2026-12-09
+
+### Added
+- **Rounded canvas corners** (Canvas section, on by default): radius 1.5 × gap,
+  concentric with the shape corners beside them. Transparent in PNG and SVG,
+  unprinted in the PDF. Saved in the link.
+- **Transparent background** export option for PNG and SVG.
+- **About, shortcuts & settings** dialog (the header's i button, replacing the
+  keyboard button): a short intro, the shortcuts, credits and version, and
+  **Advanced features**, which hides Palette mix until it's turned on. Designs
+  that use an advanced feature keep showing it.
+- Photo tab: tiny-shape warnings (outlines and status bar) like the Text tab;
+  a move grip on selected photo frames; a delete button on each photo in the
+  list; keys P (add photo to shapes) and B (draw photo frame).
+
+### Changed
+- Canvas now comes before Pattern on the Pattern tab.
+- Every inside corner is rounded concentric with the corner nested into it
+  (radius h + g): crosses (10), the chevrons in 04, and shapes wrapping a frame.
+
+### Fixed
+- **Shapes or parts of shapes could disappear.** The convex split used by the
+  gap inset accepted triangles with a vertex on their new edge (common in
+  grid patterns like the crosses), so a piece could cover the outside and the
+  inset came out wrong; when no split was found, part of the shape was dropped.
+  The inset is now an exact mitered offset; coordinates are snapped to a fine
+  grid before cutting and touching frame edges are unified, so hairline
+  mismatches no longer leave pieces that can't rejoin. The 0.4.11 sliver filter
+  is gone (it could split a shape where two frames touch). 6,500 random layouts
+  (sizes, rotations, stretch, snapped and free frames) lose nothing.
+- An outside corner diagonal to a frame corner was rounded like an inside corner.
+
 ## [0.4.11] – 2026-12-07
 
 ### Fixed

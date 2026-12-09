@@ -59,7 +59,7 @@ const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 's
 // family, acc = accent for monochrome, colors = auto colours by shape id,
 // manual = colours picked by hand (kept when randomizing).
 const DEFAULTS = { unit: 'px', n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1,
-  cs: 'gray', fam: 'B', acc: 'Y', pal: 'cool', seed: 1, colors: {}, manual: {}, photos: [], texts: [], box: null, box2: null };
+  cs: 'gray', fam: 'B', acc: 'Y', pal: 'cool', seed: 1, colors: {}, manual: {}, photos: [], texts: [], box: null, box2: null, rc: true };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
 // Photos are kept in this browser (too big for the link). A photo placed on a
@@ -77,6 +77,10 @@ const scaleOf = st => BASE[st.n] * (st.size / 100) * Math.min(st.W, st.H) / 1080
 const rawEngine = st => ({ pattern: PATTERNS[st.n - 1], W: st.W, H: st.H, gap: st.gap, scale: scaleOf(st), rotation: st.rotation, ox: st.ox, oy: st.oy, stretchX: st.sx, stretchY: st.sy });
 const limitsOf = (st = S) => gapLimits(rawEngine(st));
 const gapOf = (st = S) => { const L = limitsOf(st); return clamp(st.gap, L.min, L.max); };
+// Rounded canvas: the background's corners are concentric with the corners
+// of the shapes beside them (shape corner radius h = g/2, sitting g in from
+// the edge), so radius h + g. 0 when the option is off.
+const canvasRadius = (st = S) => (st.rc ? gapOf(st) * 1.5 : 0);
 const engineState = (st = S) => ({ ...rawEngine(st), gap: gapOf(st),
   boxes: [st.box, st.box2, ...photoFrameRects(st)].map(b => (b ? { x: b.x, y: b.y, w: b.w, h: b.h } : null)) });
 // Photo frames: rectangles drawn on the Photo tab. Each one cuts the pattern
@@ -287,6 +291,7 @@ function syncStretch() {
 function syncControls() {
   document.querySelectorAll('#patternList button').forEach(b => b.setAttribute('aria-checked', +b.dataset.n === S.n));
   $('patternName').textContent = `Pattern ${String(S.n).padStart(2, '0')} · ${pattern().name}`;
+  $('roundCorners').checked = !!S.rc;
   const inch = S.unit === 'in';
   if ($('preset').dataset.unit !== S.unit) buildPresets();   // also after undo across a unit switch
   const pi = PRESETS[S.unit].findIndex(([, w, h]) => Math.abs(toUnits(w) - S.W) < 1e-6 && Math.abs(toUnits(h) - S.H) < 1e-6);
@@ -340,7 +345,8 @@ function render() {
   last.photos = placed;
   const owner = photoOwners(placed);
   const hasText = new Set(activeTab === 3 ? S.texts.map(t => t.shape) : []);
-  html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" fill="${COL.backgroundOf(S.cs).hex}" stroke="#d6d7d7" stroke-width="${px}"/>`;
+  const rc = canvasRadius();
+  html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" rx="${rc}" ry="${rc}" fill="${COL.backgroundOf(S.cs).hex}" stroke="#d6d7d7" stroke-width="${px}"/>`;
   html += '<g>' + res.segments.map(s => owner.has(s.shapeId)
     ? `<path data-sid="${s.shapeId}" data-photo="${owner.get(s.shapeId)}" d="${s.d}" fill="none" pointer-events="all"/>`
     : `<path data-sid="${s.shapeId}"${hasText.has(s.shapeId) ? ' data-hastext="1"' : ''} d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
@@ -521,7 +527,7 @@ function setState(patch, { hash = true, record = true } = {}) {
 // ---------------- undo / redo ----------------
 // Every change is recorded. Quick runs of changes (a slider drag, scrolling,
 // one button that moves and resizes) are grouped into a single step.
-const HIST_KEYS = ['texts', 'box', 'box2', 'photos', 'unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'pal', 'seed', 'colors', 'manual'];
+const HIST_KEYS = ['rc', 'texts', 'box', 'box2', 'photos', 'unit', 'n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 'sy', 'cs', 'fam', 'acc', 'pal', 'seed', 'colors', 'manual'];
 const snap = () => JSON.parse(JSON.stringify(Object.fromEntries(HIST_KEYS.map(k => [k, S[k]]))));
 const sameSnap = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const hist = { list: [], i: -1 };
@@ -974,7 +980,7 @@ function stylePreview(cs) {
 Object.entries(COL.STYLES).forEach(([k, st], i) => {
   const b = document.createElement('button');
   b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.cs = k;
-  b.innerHTML = stylePreview(k) + `<span class="lbl">${i + 1}. ${st.label}</span>`;
+  b.innerHTML = stylePreview(k) + `<span class="lbl">${i + 1}. ${st.label}${k === 'mix' ? ' <span class="adv-tag">Advanced</span>' : ''}</span>`;
   b.onclick = () => setStyle(k);
   $('styleList').appendChild(b);
 });
@@ -984,7 +990,7 @@ $('btnClearManual').onclick = () => setState({ manual: {} });
 
 let panelKey = '';
 function syncColorPanel() {
-  document.querySelectorAll('#styleList button').forEach(b => b.setAttribute('aria-checked', b.dataset.cs === S.cs));
+  document.querySelectorAll('#styleList button').forEach(b => { b.setAttribute('aria-checked', b.dataset.cs === S.cs); if (b.dataset.cs === 'mix') b.hidden = !advShown('paletteMix'); });
   const gray = S.cs === 'gray';
   $('familyGroup').hidden = !(S.cs === 'primary' || S.cs === 'mono' || S.cs === 'mix');
   $('randomGroup').hidden = gray;
@@ -1047,8 +1053,16 @@ function colorStatus(res) {
 
 
 // ---------------- editor preferences (this browser only, not in the link) ----------------
-const UI = (() => { try { return { conflicts: true, photoWarn: true, ...JSON.parse(localStorage.getItem('bsmh-ui') || '{}') }; } catch { return { conflicts: true, photoWarn: true }; } })();
+const UI = (() => { try { return { conflicts: true, photoWarn: true, advanced: false, ...JSON.parse(localStorage.getItem('bsmh-ui') || '{}') }; } catch { return { conflicts: true, photoWarn: true, advanced: false }; } })();
+// Advanced features: options still waiting for brand approval. Hidden unless
+// Settings > Advanced features is on (saved in this browser), or the design
+// already uses one (so shared links still show what they use).
+const ADVANCED = {
+  paletteMix: { name: 'Palette mix color style', where: 'Color tab', inUse: () => S.cs === 'mix' },
+};
+const advShown = id => UI.advanced || ADVANCED[id].inUse();
 const saveUI = () => { try { localStorage.setItem('bsmh-ui', JSON.stringify(UI)); } catch { /* private mode */ } };
+$('roundCorners').onchange = e => setState({ rc: e.target.checked });
 $('showConflicts').checked = UI.conflicts;
 $('showConflicts').onchange = e => { UI.conflicts = e.target.checked; saveUI(); render(); };
 
@@ -1101,6 +1115,9 @@ function photoLayer(placed) {
 function photoOverlay(placed, px) {
   let h = '';
   const res = last.res;
+  // tiny edge pieces: worth watching while placing a photo frame (as on the Text tab)
+  const tiny = res.segments.filter(s => s.tiny);
+  if (tiny.length) h += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">${tiny.map(s => `<path d="${s.d}"/>`).join('')}</g>`;
   if (UI.photoWarn && !drag) {
     const bad = placed.filter(({ p, pl }) => PH.checks(p, pl, S.unit).some(c => c.kind !== 'nofocus'));
     if (bad.length) h += `<g fill="none" stroke="#E35205" stroke-width="${2 * px}" stroke-dasharray="${5 * px} ${3 * px}" pointer-events="none">` +
@@ -1114,7 +1131,7 @@ function photoOverlay(placed, px) {
   if (act && photoMode !== 'shapes') {
     h += `<g fill="none" stroke="#0033A0" stroke-width="${3 * px}" pointer-events="none">` + act.pl.segs.map(sg => `<path d="${sg.d}"/>`).join('') + '</g>';
     const fs = act.p.frame && act.pl.segs[0] && act.pl.segs[0].rect;
-    if (fs && !drag && photoMode !== 'focus') h += frameHandles(fs, px, `data-pframe="${act.p.id}"`);
+    if (fs && !drag && photoMode !== 'focus') h += moveGrip(fs, px, `data-pframe="${act.p.id}"`) + frameHandles(fs, px, `data-pframe="${act.p.id}"`);
     const pts = act.p.focus || [], cks = PH.checks(act.p, act.pl, S.unit);
     pts.forEach(([fx, fy], i) => {
       const x = act.pl.X + fx * act.pl.w, y = act.pl.Y + fy * act.pl.h, r = 11 * px;
@@ -1222,7 +1239,8 @@ function photoStatus() {
     `<span><b>${placed.length}</b> photo${placed.length === 1 ? '' : 's'}${placed.length ? ' in ' + [nShapes && `<b>${nShapes}</b> shape${nShapes === 1 ? '' : 's'}`, nFrames && `<b>${nFrames}</b> frame${nFrames === 1 ? '' : 's'}`].filter(Boolean).join(' and ') : ''}</span>` +
     (unplaced ? `<span>${unplaced} not placed</span>` : '') +
     `<span>${last.res.segments.length} shapes in the pattern</span>` +
-    (warn.length ? `<span class="warn" title="Outlined in orange. Select the photo for details.">⚠ ${warn.length} photo issue${warn.length > 1 ? 's' : ''}</span>` : '');
+    (warn.length ? `<span class="warn" title="Outlined in orange. Select the photo for details.">⚠ ${warn.length} photo issue${warn.length > 1 ? 's' : ''}</span>` : '') +
+    (last.res.tiny ? `<span class="warn" title="Outlined in orange. Move or resize the frame so its edges land on pattern lines.">⚠ ${last.res.tiny} tiny shape${last.res.tiny > 1 ? 's' : ''}</span>` : '');
 }
 
 let photoListKey = '';
@@ -1242,7 +1260,7 @@ function syncPhotoPanel() {
   modeButton($('btnAddPhoto'), adding, 'Add photo to shapes');
   modeButton($('btnDrawPhotoFrame'), framing, 'Draw photo frame');
   modeHint($('photoModeHint'), adding ? 'Click a shape. Click more touching shapes to spread one photo across them, then choose an image.'
-    : photoMode === 'frame' && !redrawFrame ? 'Drag on the canvas to draw the frame. Edges snap to pattern lines; hold Alt to place freely.'
+    : photoMode === 'frame' && !redrawFrame ? 'Drag on the canvas to draw the frame. Edges snap to pattern lines; hold Alt to place freely. Watch for tiny shapes outlined in orange.'
     : photoMode === 'frameImage' ? 'Now choose an image for the frame. You can also drop an image file onto it.' : '');
   $('btnChooseImage').hidden = !(adding || photoMode === 'frameImage');
   $('btnChooseImage').disabled = adding && !n;
@@ -1286,9 +1304,12 @@ function syncPhotoPanel() {
     const f = PH.FILES.get(p.fid), x = placed.find(q => q.p.id === p.id);
     const cks = x ? PH.checks(p, x.pl, S.unit).filter(c => c.kind !== 'nofocus') : [];
     const st = !f ? 'Image missing' : !x ? (p.shapes.length ? 'Out of view' : 'Not placed') : cks.length ? `⚠ ${cks.length} issue${cks.length > 1 ? 's' : ''}` : p.frame ? 'Photo frame' : `${x.pl.segs.length} shape${x.pl.segs.length > 1 ? 's' : ''}`;
-    return `<li><button type="button" data-id="${p.id}" aria-current="${p.id === activePhoto}"><img src="${f ? f.url : ''}" alt=""><span><span class="nm">${f ? f.name.replace(/[<&]/g, '') : 'Photo ' + (i + 1)}</span><span class="st${cks.length || !x ? ' warn' : ''}">${st}</span></span></button></li>`;
+    const nm = f ? f.name.replace(/[<&"]/g, '') : 'Photo ' + (i + 1);
+    return `<li><button type="button" class="pick" data-id="${p.id}" aria-current="${p.id === activePhoto}"><img src="${f ? f.url : ''}" alt=""><span><span class="nm">${nm}</span><span class="st${cks.length || !x ? ' warn' : ''}">${st}</span></span></button>` +
+      `<button type="button" class="del" data-del="${p.id}" aria-label="Delete ${nm}" title="Delete photo"><svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg></button></li>`;
   }).join('');
-  $('photoList').querySelectorAll('button').forEach(b => { b.onclick = () => selectPhoto(b.dataset.id); });
+  $('photoList').querySelectorAll('button.pick').forEach(b => { b.onclick = () => selectPhoto(b.dataset.id); });
+  $('photoList').querySelectorAll('button.del').forEach(b => { b.onclick = () => deletePhoto(b.dataset.del); });
 }
 
 function selectPhoto(id) {
@@ -1531,6 +1552,17 @@ const itemsSVG = (items, attrs = '') => items.map(it => it.stroke
   ? `<path d="${it.d}" fill="none" stroke="${it.stroke.hex}" stroke-width="${it.width}"${attrs}/>`
   : `<path d="${it.d}" fill="${it.fill.hex}"${it.evenodd ? ' fill-rule="evenodd"' : ''}${attrs}/>`).join('');
 
+// A round grip above a photo frame for moving the frame itself (dragging
+// inside a photo moves the image, so the frame needs its own handle).
+function moveGrip([x0, y0, x1], px, attr) {
+  const cx = (x0 + x1) / 2, cy = y0 - 22 * px, r = 10 * px, a = 5 * px, t = 2 * px;
+  const arrows = `M${cx - a} ${cy}H${cx + a}M${cx} ${cy - a}V${cy + a}` +
+    `M${cx - a + t} ${cy - t}L${cx - a} ${cy}L${cx - a + t} ${cy + t}M${cx + a - t} ${cy - t}L${cx + a} ${cy}L${cx + a - t} ${cy + t}` +
+    `M${cx - t} ${cy - a + t}L${cx} ${cy - a}L${cx + t} ${cy - a + t}M${cx - t} ${cy + a - t}L${cx} ${cy + a}L${cx + t} ${cy + a - t}`;
+  return `<line x1="${cx}" y1="${cy + r}" x2="${cx}" y2="${y0}" stroke="#0033A0" stroke-width="${1.5 * px}" pointer-events="none"/>` +
+    `<g data-handle="move" ${attr} style="cursor:move"><title>Drag to move the frame</title><circle data-handle="move" ${attr} cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="#0033A0" stroke-width="${1.5 * px}"/>` +
+    `<path d="${arrows}" fill="none" stroke="#0033A0" stroke-width="${1.3 * px}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/></g>`;
+}
 // Eight resize handles around a frame rectangle.
 function frameHandles([x0, y0, x1, y1], px, attr) {
   const hs = 9 * px, pts = { nw: [x0, y0], n: [(x0 + x1) / 2, y0], ne: [x1, y0], e: [x1, (y0 + y1) / 2], se: [x1, y1], s: [(x0 + x1) / 2, y1], sw: [x0, y1], w: [x0, (y0 + y1) / 2] };
@@ -1909,6 +1941,8 @@ function syncExport() {
   document.querySelectorAll('#fmtList button').forEach(b => { b.hidden = !fmts.includes(b.dataset.fmt); b.setAttribute('aria-checked', b.dataset.fmt === EXP.fmt); });
   document.querySelectorAll('#scaleList button').forEach(b => b.setAttribute('aria-checked', +b.dataset.scale === EXP.scale));
   $('pngOpts').hidden = EXP.fmt !== 'png';
+  $('bgOpts').hidden = EXP.fmt === 'pdf';
+  $('expClear').checked = !!EXP.clear;
   const mm = v => (v / PT * 25.4).toFixed(1);
   $('fmtHint').textContent = {
     png: `Image for screens, ${S.W * EXP.scale} × ${S.H * EXP.scale} px.`,
@@ -1928,14 +1962,16 @@ function syncExport() {
 }
 document.querySelectorAll('#fmtList button').forEach(b => { b.onclick = () => { EXP.fmt = b.dataset.fmt; saveExp(); syncExport(); }; });
 document.querySelectorAll('#scaleList button').forEach(b => { b.onclick = () => { EXP.scale = +b.dataset.scale; saveExp(); syncExport(); }; });
+$('expClear').onchange = e => { EXP.clear = e.target.checked; saveExp(); syncExport(); };
 async function exportBlob(fmt = EXP.fmt) {
   const shapes = exportShapes(), bg = COL.backgroundOf(S.cs);
   const title = `BSMH pattern ${String(S.n).padStart(2, '0')}`;
   await TX.ready;
   const extras = textItems(textLayout(last.res, ensureColors(last.res), photoOwners(photoPlacements(last.res))), last.res);
-  if (fmt === 'svg') return new Blob([toSVG({ W: S.W, H: S.H, bg, shapes, extras, photos: await exportPhotos(2), title })], { type: 'image/svg+xml' });
-  if (fmt === 'png') return toPNG(toSVG({ W: S.W, H: S.H, bg, shapes, extras, title }), S.W, S.H, EXP.scale, await exportPhotos(EXP.scale));
-  return toPDF({ W: S.W, H: S.H, bg, shapes, extras, photos: await exportPhotos(300 / PT), ppi: PT, title });
+  const radius = canvasRadius(), clear = !!EXP.clear && fmt !== 'pdf';
+  if (fmt === 'svg') return new Blob([toSVG({ W: S.W, H: S.H, bg, radius, clear, shapes, extras, photos: await exportPhotos(2), title })], { type: 'image/svg+xml' });
+  if (fmt === 'png') return toPNG(toSVG({ W: S.W, H: S.H, bg, radius, clear, shapes, extras, title }), S.W, S.H, EXP.scale, await exportPhotos(EXP.scale));
+  return toPDF({ W: S.W, H: S.H, bg, radius, shapes, extras, photos: await exportPhotos(300 / PT), ppi: PT, title });
 }
 $('btnExport').onclick = async () => {
   const btn = $('btnExport');
@@ -2132,26 +2168,30 @@ const SHORTCUTS = [
     [kb(MOD, 'Z'), 'Undo'],
     [kb(SHIFT, MOD, 'Z') + ' / ' + kb(MOD, 'Y'), 'Redo'],
     [kb(ALT, '1') + '–' + kb('5'), 'Switch tabs (Pattern, Color, Photo, Text, Export)'],
-    [kb('?'), 'Show this guide'],
+    [kb('?'), 'Show these shortcuts'],
     [kb('Esc'), 'Close dialogs / leave Fit to shapes / clear selection'],
   ]],
   ['Color tab', [
-    [kb('1') + '–' + kb('5'), 'Choose the color style'],
+    [kb('1') + '–' + kb('5'), 'Choose the color style', 'styles'],
     [kb('R'), 'Randomize colors'],
     ['Click / ' + kb(SHIFT) + ' + click', 'Select a shape / add to the selection'],
     [kb('1') + kb('2') + kb('3'), 'With shapes selected: set their tint to 100, 200 or 300'],
     [kb('⌫'), 'Selected shapes back to auto color'],
   ]],
   ['Photo tab', [
-    ['Click / ' + kb(SHIFT) + ' + click', 'Select a shape / add a touching shape'],
-    ['Drag', 'Move the selected photo'],
+    [kb('P'), 'Add a photo to shapes'],
+    [kb('B'), 'Draw a photo frame'],
+    ['Click', 'Select a photo'],
+    ['Drag', 'Move the image inside its shapes or frame'],
     ['Scroll', 'Zoom the photo under the pointer'],
+    ['Grip / handles', 'Move / resize a photo frame'],
+    [kb('Alt') + ' + drag', 'Place a frame without snapping'],
     [kb('F'), 'Add a focus point (up to 3)'],
     [kb('⌫'), 'Delete the selected photo'],
   ]],
   ['Text tab', [
-    ['Click', 'Put a headline in a shape'],
     [kb('H'), 'Add text to a shape'],
+    ['Click', 'Edit a headline, or select a frame'],
     [kb('B') + ' / ' + kb('L'), 'Draw the text / logo frame'],
     ['Drag frame / handles', 'Move / resize a frame'],
     [kb('Alt') + ' + drag', 'Place a frame without snapping'],
@@ -2180,10 +2220,26 @@ const SHORTCUTS = [
   ]],
 ];
 const keySection = ([h, rows]) => `<section><h3>${h}</h3><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></section>`;
-$('keysBody').innerHTML = `<div class="col">${[0, 4, 5].map(i => keySection(SHORTCUTS[i])).join('')}</div><div class="col">${[1, 2, 3, 6].map(i => keySection(SHORTCUTS[i])).join('')}</div>`;
+function renderKeys() {
+  // the style keys run to 5 only while Palette mix is shown
+  for (const [, rows] of SHORTCUTS) for (const r of rows) if (r[2] === 'styles') r[0] = kb('1') + '–' + kb(advShown('paletteMix') ? '5' : '4');
+  $('keysBody').innerHTML = `<div class="col">${[0, 4, 5].map(i => keySection(SHORTCUTS[i])).join('')}</div><div class="col">${[1, 2, 3, 6].map(i => keySection(SHORTCUTS[i])).join('')}</div>`;
+}
+renderKeys();
 const keysDialog = $('keysDialog');
-const openKeys = () => { if (!keysDialog.open) keysDialog.showModal(); };
-$('btnKeys').onclick = openKeys;
+const DTABS = ['about', 'keys', 'settings'];
+function dialogTab(name) {
+  for (const t of DTABS) { $('dtab-' + t).setAttribute('aria-selected', t === name); $('dpane-' + t).hidden = t !== name; }
+}
+DTABS.forEach(t => { $('dtab-' + t).onclick = () => dialogTab(t); });
+function syncSettings() {
+  $('advToggle').checked = !!UI.advanced;
+  $('advList').innerHTML = Object.values(ADVANCED).map(f => `<li>${f.name} <span>(${f.where})</span></li>`).join('');
+}
+$('advToggle').onchange = e => { UI.advanced = e.target.checked; saveUI(); syncSettings(); renderKeys(); render(); };
+$('aboutVersion').textContent = 'Version ' + VERSION + '.';
+const openKeys = (tab = 'about') => { dialogTab(tab); syncSettings(); renderKeys(); if (!keysDialog.open) keysDialog.showModal(); };
+$('btnKeys').onclick = () => openKeys('about');
 $('keysClose').onclick = () => keysDialog.close();
 keysDialog.addEventListener('click', e => { if (e.target === keysDialog) keysDialog.close(); });
 
@@ -2213,11 +2269,11 @@ document.addEventListener('keydown', e => {
     return;
   }
   if (typing || mod || keysDialog.open) return;
-  if ((e.key === '?' || (e.key === '/' && e.shiftKey))) { e.preventDefault(); openKeys(); return; }
+  if ((e.key === '?' || (e.key === '/' && e.shiftKey))) { e.preventDefault(); openKeys('keys'); return; }
   if (activeTab === 1) {
     const k = e.key.toLowerCase();
     if (k === 'r' && !e.altKey) { e.preventDefault(); randomizeColors(); return; }
-    if (/^[1-5]$/.test(e.key) && !colorSel.length) { e.preventDefault(); setStyle(Object.keys(COL.STYLES)[+e.key - 1]); return; }
+    if (/^[1-5]$/.test(e.key) && !colorSel.length && (e.key !== '5' || advShown('paletteMix'))) { e.preventDefault(); setStyle(Object.keys(COL.STYLES)[+e.key - 1]); return; }
     if (/^[1-3]$/.test(e.key) && colorSel.length && S.cs !== 'gray') {
       // set the tint of the selected shapes, keeping each one's colour
       e.preventDefault();
@@ -2240,6 +2296,8 @@ document.addEventListener('keydown', e => {
   if (activeTab === 2) {
     if ((e.key === 'Backspace' || e.key === 'Delete') && activePhoto) { e.preventDefault(); deletePhoto(activePhoto); return; }
     if (e.key.toLowerCase() === 'f' && activePhoto && !e.altKey) { e.preventDefault(); $('btnFocus').click(); return; }
+    if (e.key.toLowerCase() === 'p' && !e.altKey) { e.preventDefault(); $('btnAddPhoto').click(); return; }
+    if (e.key.toLowerCase() === 'b' && !e.altKey) { e.preventDefault(); $('btnDrawPhotoFrame').click(); return; }
     return;
   }
   if (activeTab !== 0) return;
@@ -2290,6 +2348,7 @@ function writeHash() {
     q += `&cs=${S.cs}&fam=${S.fam}&acc=${S.acc}${S.cs === 'mix' ? '&pal=' + S.pal : ''}&seed=${S.seed}&col=${encMap(S.colors)}`;
     if (Object.keys(S.manual).length) q += `&man=${encMap(S.manual)}`;
   }
+  if (!S.rc) q += '&rc=0';
   if (S.texts.length) q += `&tx=${b64e(S.texts)}`;
   if (S.box) q += `&bx=${b64e(S.box)}`;
   if (S.box2) q += `&bx2=${b64e(S.box2)}`;
@@ -2303,6 +2362,7 @@ function readHash() {
     if (NUM_KEYS.includes(k) && isFinite(+v)) o[k] = +v;
     else if (k === 'unit' && (v === 'in' || v === 'px')) o.unit = v;
     else if (k === 'cs' && ['gray', 'primary', 'mono', 'harmony', 'mix'].includes(v)) o.cs = v;
+    else if (k === 'rc') o.rc = v !== '0';
     else if (k === 'pal' && COL.PALETTES[v]) o.pal = v;
     else if (k === 'fam' && /^[BMG]$/.test(v)) o.fam = v;
     else if (k === 'acc' && /^[YORVNAC]$/.test(v)) o.acc = v;
@@ -2329,8 +2389,8 @@ window.PatternStudio = {
   version: VERSION,
   get: () => ({ ...S }),
   set: patch => setState(patch),
-  svg: () => toSVG({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes() }),
-  pdf: ppi => toPDF({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), shapes: exportShapes(), ppi: ppi || (S.unit === 'in' ? PT : CONVERT_PPI) }),
+  svg: () => toSVG({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), radius: canvasRadius(), shapes: exportShapes() }),
+  pdf: ppi => toPDF({ W: S.W, H: S.H, bg: COL.backgroundOf(S.cs), radius: canvasRadius(), shapes: exportShapes(), ppi: ppi || (S.unit === 'in' ? PT : CONVERT_PPI) }),
   setUnit,
   randomizeColors, setStyle, selectTab, colorConflicts: () => { const c = colorConflicts(); return { tint: c.tint, tintSoft: c.tintSoft, same: c.same, repeat: c.repeat, soft: [...c.soft], strong: [...c.strong] }; },
   info: () => { const r = last.res; return { shapes: r.segments.length, tiny: r.tiny, removed: r.removed, maxGap: r.maxGap, gapTooBig: r.gapTooBig, edges: edgeState() }; },
