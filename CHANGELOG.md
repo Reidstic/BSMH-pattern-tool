@@ -17,6 +17,20 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.16] – 2026-12-10
+
+### Added
+- **Click to edit from any tab.** Clicking a photo, a text or logo frame, or a
+  shape with a headline jumps to the tab that edits it, with that item
+  selected: from Pattern and Export (a click; dragging still moves the
+  pattern), Photo ↔ Text, and from Color for photos and frames (headline
+  shapes stay colorable there).
+- **Transparent background preview:** on the Export tab, with Transparent
+  background on, the canvas background shows as a checkerboard.
+
+### Changed
+- Export hint points to the Format tab for print PDFs.
+
 ## [0.4.15] – 2026-12-10
 
 ### Changed

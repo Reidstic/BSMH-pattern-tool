@@ -35,6 +35,7 @@ The tabs follow the workflow: **Format → Pattern → Color → Photo → Text 
   - **Align nearest edges** lines up as many edges as it can from the nearest lines, moving and, if that helps, resizing slightly (never stretching).
 - The status bar shows which edges (T B L R) line up with the pattern, and warns about tiny edge pieces (outlined in orange on the preview) and oversized gaps.
 - The page URL stores the current settings, so a link reopens the same crop.
+- Click a photo, a text or logo frame, or a headline's shape on another tab to jump straight to editing it.
 
 ## Color
 
@@ -99,7 +100,7 @@ Text and both frames are saved in the page link.
 Pixel zones export:
 - **PNG:** 1× or 2×.
 - **SVG:** vector, RGB.
-- **Transparent background** (PNG and SVG): leaves out the background color.
+- **Transparent background** (PNG and SVG): leaves out the background color. The Export tab previews it as a checkerboard.
 
 Inch zones export:
 - **PDF for print:** vector, brand CMYK values, at the zone's exact size. Marked as a CMYK document (CMYK blending space and a US Web Coated SWOP output intent) so Illustrator and Acrobat open it in CMYK. No bleed: shapes always sit inside the edge by half the gap.

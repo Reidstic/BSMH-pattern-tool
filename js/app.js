@@ -357,7 +357,13 @@ function render() {
   const owner = photoOwners(placed);
   const hasText = new Set(activeTab === 3 ? S.texts.map(t => t.shape) : []);
   const rc = canvasRadius();
-  html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" rx="${rc}" ry="${rc}" fill="${COL.backgroundOf(S.cs).hex}" stroke="#d6d7d7" stroke-width="${px}"/>`;
+  // Export tab with a transparent background: show it as a checkerboard
+  const clearBg = activeTab === 4 && EXP.clear && S.unit !== 'in';
+  if (clearBg) {
+    const c = 8 * px;
+    html += `<defs><pattern id="checker" width="${2 * c}" height="${2 * c}" patternUnits="userSpaceOnUse"><rect width="${2 * c}" height="${2 * c}" fill="#fff"/><rect width="${c}" height="${c}" fill="#e3e4e4"/><rect x="${c}" y="${c}" width="${c}" height="${c}" fill="#e3e4e4"/></pattern></defs>`;
+  }
+  html += `<rect x="0" y="0" width="${S.W}" height="${S.H}" rx="${rc}" ry="${rc}" fill="${clearBg ? 'url(#checker)' : COL.backgroundOf(S.cs).hex}" stroke="#d6d7d7" stroke-width="${px}"/>`;
   html += '<g>' + res.segments.map(s => owner.has(s.shapeId)
     ? `<path data-sid="${s.shapeId}" data-photo="${owner.get(s.shapeId)}" d="${s.d}" fill="none" pointer-events="all"/>`
     : `<path data-sid="${s.shapeId}"${hasText.has(s.shapeId) ? ' data-hastext="1"' : ''} d="${s.d}" fill="${COL.colorHex(colorOf(s.shapeId))}"/>`).join('') + '</g>';
@@ -1734,6 +1740,7 @@ function textPointerDown(e) {
     render();
     return;
   }
+  if (e.target.getAttribute && e.target.getAttribute('data-photo')) { jumpTo({ kind: 'photo', id: e.target.getAttribute('data-photo') }); return; }
   if (sid && S.texts.some(t => t.shape === sid)) {
     const seg = shapeSeg(last.res, sid);
     if (seg && !S.texts.some(t => t.shape === sid) && !canHoldText(seg)) { flash('This shape is too small for a headline. Try a bigger one.'); return; }
@@ -1983,7 +1990,7 @@ function syncExport() {
     png: `Image for screens, ${S.W * EXP.scale} × ${S.H * EXP.scale} px.`,
     svg: 'Vector file for the web or to edit in Illustrator or Figma. Screen (RGB) colors.',
     pdf: `Vector PDF for print at ${fmtIn(S.W)} × ${fmtIn(S.H)} in (${mm(S.W)} × ${mm(S.H)} mm), using the brand CMYK values from the guidelines. For PNG or SVG, switch to Digital at the top of the panel.`,
-  }[EXP.fmt] + (S.unit === 'px' ? ' For a print PDF, switch to Print at the top of the panel.' : '') +
+  }[EXP.fmt] + (S.unit === 'px' ? ' For a print PDF, choose Print on the Format tab.' : '') +
     (EXP.fmt === 'pdf' && last.photos && last.photos.length ? ' Photos are included in RGB with an sRGB profile; the printer converts them to CMYK.' : '');
   const nWarn = last.photos ? last.photos.filter(x => PH.checks(x.p, x.pl, S.unit).some(c => c.kind !== 'nofocus')).length : 0;
   const tl = last.text || { shapes: [], box: null };
@@ -1997,7 +2004,7 @@ function syncExport() {
 }
 document.querySelectorAll('#fmtList button').forEach(b => { b.onclick = () => { EXP.fmt = b.dataset.fmt; saveExp(); syncExport(); }; });
 document.querySelectorAll('#scaleList button').forEach(b => { b.onclick = () => { EXP.scale = +b.dataset.scale; saveExp(); syncExport(); }; });
-$('expClear').onchange = e => { EXP.clear = e.target.checked; saveExp(); syncExport(); };
+$('expClear').onchange = e => { EXP.clear = e.target.checked; saveExp(); syncExport(); render(); };
 async function exportBlob(fmt = EXP.fmt) {
   const shapes = exportShapes(), bg = COL.backgroundOf(S.cs);
   const title = `BSMH pattern ${String(S.n).padStart(2, '0')}`;
@@ -2026,15 +2033,41 @@ function flash(msg) {
 }
 
 // ---------------- interaction ----------------
+// Clicking a photo, a text or logo frame, or a headline's shape on a tab
+// that doesn't edit it jumps to the tab that does, with that item selected.
+function hitItem(target, p) {
+  const pid = target && target.getAttribute && target.getAttribute('data-photo');
+  if (pid) return { kind: 'photo', id: pid };
+  for (const which of ['box', 'box2']) {
+    const b = S[which];
+    if (b && p[0] >= b.x && p[0] <= b.x + b.w && p[1] >= b.y && p[1] <= b.y + b.h) return { kind: 'box', which };
+  }
+  const sid = target && target.getAttribute && target.getAttribute('data-sid');
+  if (sid && S.texts.some(t => t.shape === sid)) return { kind: 'shape', id: sid };
+  return null;
+}
+function jumpTo(hit) {
+  if (hit.kind === 'photo') { selectTab(2); selectPhoto(hit.id); return; }
+  selectTab(3);
+  textSel = hit.kind === 'box' ? { kind: 'box', which: hit.which } : { kind: 'shape', id: hit.id };
+  render();
+  if (hit.kind === 'shape') setTimeout(() => { const ta = $('txtShapeText'); if (ta && !$('txtShapeGroup').hidden && !$('txtShapeEdit').hidden) ta.focus(); }, 0);
+}
+
 let drag = null;
 stage.addEventListener('pointerdown', e => {
   if (activeTab !== 0) {
     // outside the Pattern tab the pattern stays put; on the Color tab a click picks shapes
     if (activeTab === 2) { photoPointerDown(e); return; }
     if (activeTab === 3) { textPointerDown(e); return; }
+    if (activeTab === 4) { const hit = hitItem(e.target, zonePoint(e)); if (hit) jumpTo(hit); return; }
+    if (activeTab === 1) {
+      // photos and frames aren't colored here: jump to them (headline shapes stay colorable)
+      const hit = hitItem(e.target, zonePoint(e));
+      if (hit && hit.kind !== 'shape') { jumpTo(hit); return; }
+    }
     if (activeTab === 1 && S.cs !== 'gray') {
       const sid = e.target.getAttribute && e.target.getAttribute('data-sid');
-      if (sid && e.target.getAttribute('data-photo')) { flash('This shape holds a photo. Edit it on the Photo tab.'); return; }
       if (!sid) colorSel = [];
       else if (e.shiftKey) colorSel = colorSel.includes(sid) ? colorSel.filter(x => x !== sid) : [...colorSel, sid];
       else colorSel = colorSel.length === 1 && colorSel[0] === sid ? [] : [sid];
@@ -2043,7 +2076,7 @@ stage.addEventListener('pointerdown', e => {
     return;
   }
   stage.setPointerCapture(e.pointerId); stage.classList.add('dragging'); stage.focus();
-  drag = { x: e.clientX, y: e.clientY, st: { ...S, sx: 1, sy: 1 }, moved: false, target: e.target, lines: linesAround(S, 0.6) };
+  drag = { x: e.clientX, y: e.clientY, st: { ...S, sx: 1, sy: 1 }, moved: false, target: e.target, p: zonePoint(e), lines: linesAround(S, 0.6) };
 });
 stage.addEventListener('pointermove', e => {
   if (!drag) {
@@ -2086,6 +2119,9 @@ const endDrag = () => {
   if (!d.moved && pick) {
     const sid = d.target && d.target.getAttribute && d.target.getAttribute('data-sid');
     if (sid) togglePick(sid);
+  } else if (!d.moved) {
+    const hit = hitItem(d.target, d.p);   // a click (no drag) on a photo or text: go edit it
+    if (hit) { jumpTo(hit); return; }
   }
   if (d.moved) { writeHash(); commit(); }
 };
@@ -2156,6 +2192,8 @@ function photoPointerDown(e) {
     render();
     return;
   }
+  const hit = hitItem(e.target, zonePoint(e));
+  if (hit && hit.kind !== 'photo') { jumpTo(hit); return; }
   photoSel = []; activePhoto = null;   // empty shapes take a photo only after 'Add photo'
   render();
 }
