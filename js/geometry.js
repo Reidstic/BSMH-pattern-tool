@@ -888,5 +888,6 @@ export function allowedRotations(pat) {
   const add = v => set.add(((Math.round(v * 1000) / 1000) % sym + sym) % sym);
   for (let k = 0; k < 4; k++) add(k * 90);
   for (const a of pat.lineAngles) for (let k = 0; k < 4; k++) add(-a + k * 90);
-  return [...set].sort((a, b) => a - b);
+  const skip = pat.excludeRotations || [];
+  return [...set].filter(v => !skip.some(x => Math.abs(x - v) < 1e-6)).sort((a, b) => a - b);
 }

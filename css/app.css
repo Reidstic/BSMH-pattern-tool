@@ -72,8 +72,10 @@ body { font-family: "BSMH Sans", system-ui, sans-serif; color: var(--ink); backg
 button:focus-visible, input:focus-visible, select:focus-visible, .stage:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
 
 .stage-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #f6f6f6; }
-.stage { flex: 1; min-height: 0; position: relative; overflow: hidden; cursor: grab; touch-action: none; }
-.stage.dragging { cursor: grabbing; }
+.stage { flex: 1; min-height: 0; position: relative; overflow: hidden; cursor: default; touch-action: none; }
+/* only the Pattern tab drags the canvas */
+.stage.patterning { cursor: grab; }
+.stage.patterning.dragging { cursor: grabbing; }
 .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 .status { display: flex; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; height: 44px; flex: none; box-sizing: border-box; gap: 14px; align-items: center; padding: 0 18px; font-size: 12px; color: var(--gray100); border-top: 1px solid var(--line); background: #fff; }
@@ -217,7 +219,7 @@ button.wide.primary:hover { background: #00287f; border-color: #00287f; }
 .swatches button:disabled { opacity: .25; cursor: default; }
 .swatches .lvl { grid-column: 1 / -1; font-size: 11px; color: var(--gray100); margin-top: 2px; }
 #selBtns { margin-top: 4px; }
-.stage.coloring { cursor: pointer; }
+.stage.coloring path[data-sid]:not([data-photo]) { cursor: pointer; }
 .unit-chips { margin-bottom: 4px; }
 .unit-chips + .hint { margin: 0 0 10px; }
 
@@ -261,8 +263,9 @@ h3.sub { font-size: 12px; font-weight: 700; margin: 16px 0 8px; }
 .photo-warn li.info { color: var(--ink); background: var(--blue300); box-shadow: 0 0 0 1px var(--blue200) inset; }
 .btns button.danger { color: #A3141C; }
 .btns button.danger:hover { border-color: #ECA3A7; background: #F8DFE0; }
-.stage.photo-pan { cursor: move; }
-.stage.photo-focus { cursor: crosshair; }
+.stage.photoing path[data-photo] { cursor: move; }
+.stage.photo-adding path[data-sid] { cursor: pointer; }
+.stage.photo-focus, .stage.photo-focus * { cursor: crosshair !important; }
 .stage.drop-target::after { content: 'Drop to add the photo'; position: absolute; inset: 12px; border: 2px dashed var(--blue); border-radius: 10px; display: grid; place-items: center; font-weight: 700; color: var(--blue); background: rgba(217,225,241,.55); pointer-events: none; }
 button.wide.primary:disabled, button.wide.primary:disabled:hover { background: var(--gray300); border-color: var(--gray300); color: var(--gray100); cursor: not-allowed; }
 .fit-col button:disabled, button.wide:disabled { opacity: .5; cursor: default; }
@@ -295,7 +298,7 @@ button.mode-on:hover, .btns button.mode-on:hover, button.wide.mode-on:hover { ba
 #boxFill, #txtRecolorSw { margin-bottom: 8px; }
 .stage.texting path[data-sid] { cursor: pointer; }
 .stage.texting [data-box] { cursor: move; }
-.stage.drawing-box, .stage.drawing-pframe { cursor: crosshair; }
+.stage.drawing-box, .stage.drawing-pframe, .stage.drawing-pframe * { cursor: crosshair !important; }
 .stage.texting path[data-sid] { cursor: default; }
 .stage.texting path[data-sid][data-hastext], .stage.picking-shape path[data-sid] { cursor: pointer; }
 .stage.drawing-box path { cursor: crosshair !important; }
@@ -317,3 +320,4 @@ p.mini { font-size: 11px; font-weight: 700; color: var(--gray100); text-transfor
 /* six steps: tighter tabs so they fit the panel without scrolling */
 nav.tabs { gap: 0; padding: 0 12px; }
 nav.tabs button { padding: 10px 5px 9px; font-size: 12.5px; }
+

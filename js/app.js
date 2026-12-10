@@ -1,6 +1,8 @@
 import { PATTERNS as TRACED } from './patterns.js';
 import { EXTRA_PATTERNS } from './patterns-extra.js';
 const PATTERNS = [...TRACED, ...EXTRA_PATTERNS];
+// Rotations a pattern could take but shouldn't offer (by choice, not geometry)
+PATTERNS[2].excludeRotations = [40, 140];     // 03 Hexagon Lattice
 import { VERSION } from './version.js';
 import { buildPattern, placeShapes, axisLines, allowedRotations, makeTransform, gapLimits, signedArea, roundedPath } from './geometry.js';
 import * as COL from './color.js';
@@ -62,6 +64,12 @@ const DEFAULTS = { unit: 'px', n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotat
   cs: 'gray', fam: 'B', acc: 'Y', pal: 'cool', seed: 1, colors: {}, manual: {}, photos: [], texts: [], box: null, box2: null, rc: true };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
+// a link may hold a rotation the pattern no longer offers: use the nearest one
+{
+  const pat = PATTERNS[S.n - 1], rots = pat ? allowedRotations(pat) : [0], sym = (pat && pat.symmetry) || 360;
+  const dist = (a, b) => { const d = Math.abs(a - b) % sym; return Math.min(d, sym - d); };
+  if (!rots.some(r => dist(r, S.rotation) < 1e-6)) S.rotation = rots.reduce((a, b) => (dist(b, S.rotation) < dist(a, S.rotation) ? b : a), rots[0]);
+}
 // Photos are kept in this browser (too big for the link). A photo placed on a
 // different pattern than the one in the link waits, unplaced, in the list.
 S.photos = PH.loadMeta().map(p => (p.frame || p.n === S.n ? p : { ...p, shapes: [] }));
@@ -381,6 +389,7 @@ function render() {
   if (activeTab === 2) html += photoOverlay(placed, px);
   if (activeTab === 3) html += textOverlay(lay, res, px);
   html += `<g id="hoverLayer" fill="rgba(0,51,160,.12)" stroke="#93A9D7" stroke-width="${2 * px}" pointer-events="none"></g>`;
+  if (activeTab === 5) html = formatCanvas(px);     // Format tab: just the canvas and its size
   view.innerHTML = html;
   hoverId = null; drawHover(lastHover);
   stage.classList.toggle('picking', !!pick);
@@ -391,6 +400,8 @@ function render() {
   stage.classList.toggle('picking-shape', activeTab === 3 && textMode === 'shape');
   stage.classList.toggle('drawing-pframe', activeTab === 2 && photoMode === 'frame');
   stage.classList.toggle('photo-focus', activeTab === 2 && photoMode === 'focus');
+  stage.classList.toggle('patterning', activeTab === 0);
+  stage.classList.toggle('photo-adding', activeTab === 2 && (photoMode === 'add' || photoMode === 'shapes'));
   status(res);
   if (activeTab === 0) syncStretch();
   syncColorPanel();
@@ -399,6 +410,21 @@ function render() {
   if (activeTab === 4) syncExport();
   gapHint();
   banner();
+}
+
+// The Format tab shows only the canvas: its shape (with rounded corners if
+// on) and its size, so the choice being made is the canvas, not the pattern.
+function formatCanvas(px) {
+  const rc = canvasRadius(), inch = S.unit === 'in';
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  const iw = Math.round(S.W * 100), ih = Math.round(S.H * 100);   // 1/100 px or pt: whole numbers for the ratio
+  const g = gcd(iw, ih), rw = iw / g, rh = ih / g;
+  const ratio = rw <= 40 && rh <= 40 ? `${rw}:${rh}` : (S.W / S.H).toFixed(2) + ':1';
+  const size = inch ? `${+(S.W / PT).toFixed(3)} × ${+(S.H / PT).toFixed(3)} in` : `${S.W} × ${S.H} px`;
+  const fs = Math.min(30 * px, S.W / 9, S.H / 4), cx = S.W / 2, cy = S.H / 2;
+  return `<rect x="0" y="0" width="${S.W}" height="${S.H}" rx="${rc}" ry="${rc}" fill="#fff" stroke="#0033A0" stroke-width="${2 * px}"/>` +
+    `<text x="${cx}" y="${cy}" text-anchor="middle" font-family="BSMH Sans Headline, BSMH Sans, sans-serif" font-weight="800" font-size="${fs}" fill="#0033A0">${size}</text>` +
+    `<text x="${cx}" y="${cy + fs * 0.95}" text-anchor="middle" font-family="BSMH Sans, sans-serif" font-size="${fs * 0.5}" fill="#63666A">${ratio} · ${inch ? 'Print' : 'Digital'}</text>`;
 }
 
 function edgeState(st = S) {

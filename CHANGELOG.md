@@ -17,6 +17,22 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.14] – 2026-12-10
+
+### Changed
+- **Format tab shows only the canvas:** its shape (rounded corners if on), its
+  size and ratio, and Digital or Print. The pattern comes back on the other tabs.
+- The checkbox now reads **Rounded corners on canvas**.
+- Pattern 03 no longer offers 40° and 140° rotations (0°, 50°, 90°, 130° remain).
+  Links saved at a removed angle open at the nearest allowed one. Other patterns
+  can exclude angles the same way (`excludeRotations` in `js/app.js`).
+
+### Fixed
+- **Cursors:** the grab hand now shows only on the Pattern tab, where dragging
+  moves the pattern. Elsewhere: a pointer over shapes you can click (Color, Add
+  photo, Add text), move over photos, crosshairs while drawing frames or setting
+  focus points, and the normal arrow otherwise.
+
 ## [0.4.13] – 2026-12-10
 
 ### Added
