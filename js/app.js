@@ -61,7 +61,7 @@ const NUM_KEYS = ['n', 'W', 'H', 'gap', 'size', 'rotation', 'ox', 'oy', 'sx', 's
 // family, acc = accent for monochrome, colors = auto colours by shape id,
 // manual = colours picked by hand (kept when randomizing).
 const DEFAULTS = { unit: 'px', n: 1, W: 1920, H: 1080, gap: 10, size: 100, rotation: 0, ox: 128, oy: 0, sx: 1, sy: 1,
-  cs: 'gray', fam: 'B', acc: 'Y', pal: 'cool', seed: 1, colors: {}, manual: {}, photos: [], texts: [], box: null, box2: null, rc: true };
+  cs: 'gray', fam: 'B', acc: 'Y', pal: 'cool', seed: 1, colors: {}, manual: {}, photos: [], texts: [], box: null, box2: null, rc: false };
 const HAD_HASH = location.hash.length > 1;
 const S = { ...DEFAULTS, ...readHash() };
 // a link may hold a rotation the pattern no longer offers: use the nearest one
@@ -2383,7 +2383,7 @@ function writeHash() {
     q += `&cs=${S.cs}&fam=${S.fam}&acc=${S.acc}${S.cs === 'mix' ? '&pal=' + S.pal : ''}&seed=${S.seed}&col=${encMap(S.colors)}`;
     if (Object.keys(S.manual).length) q += `&man=${encMap(S.manual)}`;
   }
-  if (!S.rc) q += '&rc=0';
+  if (S.rc) q += '&rc=1';
   if (S.texts.length) q += `&tx=${b64e(S.texts)}`;
   if (S.box) q += `&bx=${b64e(S.box)}`;
   if (S.box2) q += `&bx2=${b64e(S.box2)}`;

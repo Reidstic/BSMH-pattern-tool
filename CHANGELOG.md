@@ -17,6 +17,12 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.15] – 2026-12-10
+
+### Changed
+- **Rounded corners on canvas** is now off by default. Links store it only when
+  it's on (`rc=1`).
+
 ## [0.4.14] – 2026-12-10
 
 ### Changed
