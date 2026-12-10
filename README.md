@@ -127,18 +127,19 @@ GitHub Pages serves the `main` branch root (Settings → Pages → Deploy from a
 
 ## Versioning
 
-[Semantic versioning](https://semver.org), with each tab as a milestone:
+[Semantic versioning](https://semver.org), with each big step as a milestone:
 
 - **0.1.x** Pattern
 - **0.2.x** Color
 - **0.3.x** Photo
-- **0.4.x** Text (type sizes in points in both units)
-- **0.5.x** Export
-- **0.6.x** Motion
-- **0.7.x+** polish and client feedback
+- **0.4.x** Text (type sizes in points in both units), plus photo frames, rounded canvas, transparent export and the About & settings dialog
+- **0.5.x** Format tab (and the changes after it)
+- **0.6.x** Export (planned)
+- **0.7.x** Motion (planned)
+- **0.8.x+** polish and client feedback
 - **1.0.0** the delivered build
 
-Every change within a milestone is a patch bump (0.1.8 → 0.1.9). Each change gets:
+Every change within a milestone is a patch bump (0.1.8 → 0.1.9). Moving to a new milestone (0.5 → 0.6) is agreed with the designer first. Each change gets:
 
 - a version bump in `js/version.js` (shown in the tool's header)
 - an entry in `CHANGELOG.md`
