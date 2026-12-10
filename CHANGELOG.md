@@ -17,7 +17,7 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
-## [0.4.16] – 2026-12-10
+## [0.5.3] – 2026-12-10
 
 ### Added
 - **Click to edit from any tab.** Clicking a photo, a text or logo frame, or a
@@ -31,13 +31,13 @@ Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit
 ### Changed
 - Export hint points to the Format tab for print PDFs.
 
-## [0.4.15] – 2026-12-10
+## [0.5.2] – 2026-12-10
 
 ### Changed
 - **Rounded corners on canvas** is now off by default. Links store it only when
   it's on (`rc=1`).
 
-## [0.4.14] – 2026-12-10
+## [0.5.1] – 2026-12-10
 
 ### Changed
 - **Format tab shows only the canvas:** its shape (rounded corners if on), its
@@ -53,7 +53,9 @@ Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit
   photo, Add text), move over photos, crosshairs while drawing frames or setting
   focus points, and the normal arrow otherwise.
 
-## [0.4.13] – 2026-12-10
+## [0.5.0] – 2026-12-10
+
+Starts the 0.5 milestone with the Format tab. (Released as 0.4.13; renumbered. The 0.5.1–0.5.3 commits are labelled 0.4.14–0.4.16 in the git history.)
 
 ### Added
 - **Format tab**, first in the row: **Made for** (Digital or Print, moved from
