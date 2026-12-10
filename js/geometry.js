@@ -385,6 +385,29 @@ function insetMitered(poly, d) {
 // Remove edges far shorter than the corner radius (e.g. where a crop edge
 // lands a hair away from a corner) by extending the neighbouring edges to
 // meet. Left in, they would squash the rounding of both corners to nothing.
+// Remove points lying (within tol) on the straight line between their
+// neighbours. The inset leaves such points along edges, a fraction of a pixel
+// off the line; rounding would treat them as corners and squeeze the radius
+// of the real corner next to them.
+function dropCollinear(p, tol = 1e-3) {
+  let q = p;
+  for (let pass = 0; pass < 4 && q.length > 3; pass++) {
+    const out = [];
+    const n = q.length;
+    for (let i = 0; i < n; i++) {
+      const a = out.length ? out[out.length - 1] : q[n - 1], b = q[i], c = q[(i + 1) % n];
+      const ax = c[0] - a[0], ay = c[1] - a[1], L2 = ax * ax + ay * ay;
+      if (L2 > 1e-18) {
+        const t = ((b[0] - a[0]) * ax + (b[1] - a[1]) * ay) / L2;
+        if (t > 0 && t < 1 && Math.abs(cross(ax, ay, b[0] - a[0], b[1] - a[1])) / Math.sqrt(L2) < tol) continue;
+      }
+      out.push(b);
+    }
+    if (out.length === n || out.length < 3) return out.length < 3 ? q : out;
+    q = out;
+  }
+  return q;
+}
 function dropTinyEdges(p, minLen) {
   p = cleanPoly(p, 1e-3);
   for (let guard = 0; guard < 50 && p.length > 3; guard++) {
@@ -413,7 +436,7 @@ function dropTinyEdges(p, minLen) {
 
 // radiusAt(V): optional per-corner radius (e.g. concentric inside corners)
 export function roundedPath(p, r, fmt = v => +v.toFixed(3), radiusAt = null) {
-  p = dropTinyEdges(p, Math.max(0.05, r * 0.15));
+  p = dropCollinear(dropTinyEdges(p, Math.max(0.05, r * 0.15)));
   return roundedPathRaw(p, r, fmt, radiusAt);
 }
 function roundedPathRaw(p, r, fmt, radiusAt) {
@@ -686,11 +709,14 @@ function concentricCorners(segments, g, h) {
     }
     return out;
   };
-  const segCorners = segments.map(sg => cornersOf(sg.poly));
-  segments.forEach((sg, i) => {
+  // Corners are found on the same cleaned outline that gets rounded: a corner
+  // that comes out of the cutting step as two points a hair apart is merged
+  // into one first, so it's seen as one inside corner (not missed).
+  segments.forEach(sg => {
+    const q = dropCollinear(dropTinyEdges(sg.poly, Math.max(0.05, h * 0.15)));
     const big = new Set();
-    for (const c of segCorners[i]) if (c.turn < 0) big.add(ck(c.V));
-    sg.d = roundedPath(sg.poly, h, undefined, big.size ? V => (big.has(ck(V)) ? h + g : null) : null);
+    for (const c of cornersOf(q)) if (c.turn < 0) big.add(ck(c.V));
+    sg.d = roundedPathRaw(q, h, v => +v.toFixed(3), big.size ? V => (big.has(ck(V)) ? h + g : null) : null);
   });
 }
 

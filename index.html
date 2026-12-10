@@ -21,15 +21,12 @@
             <button type="button" class="tb" id="btnRedo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 20 20"><path d="M13 5l4 4-4 4"/><path d="M17 9H8a5 5 0 0 0 0 10h2"/></svg></button>
             <span class="tb-sep" aria-hidden="true"></span>
             <button type="button" class="tb" id="btnKeys" title="About, shortcuts & settings (?)" aria-label="About, shortcuts and settings"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v5"/><circle cx="10" cy="6.4" r=".6" fill="currentColor"/></svg></button>
-            <div class="mode" id="unitList" role="radiogroup" aria-label="Output">
-              <button type="button" role="radio" data-unit="px" title="Digital: pixels, exports PNG or SVG">Digital</button>
-              <button type="button" role="radio" data-unit="in" title="Print: inches and points, exports a CMYK PDF">Print</button>
-            </div>
           </div>
         </header>
 
         <nav class="tabs" role="tablist" aria-label="Steps">
-          <button role="tab" id="tab-pattern" aria-controls="pane-pattern" aria-selected="true">Pattern</button>
+          <button role="tab" id="tab-format" aria-controls="pane-format" aria-selected="true">Format</button>
+          <button role="tab" id="tab-pattern" aria-controls="pane-pattern" aria-selected="false">Pattern</button>
           <button role="tab" id="tab-color" aria-controls="pane-color" aria-selected="false">Color</button>
           <button role="tab" id="tab-photo" aria-controls="pane-photo" aria-selected="false">Photo</button>
           <button role="tab" id="tab-text" aria-controls="pane-text" aria-selected="false">Text</button>
@@ -37,7 +34,16 @@
         </nav>
       </div>
 
-      <div class="pane" id="pane-pattern" role="tabpanel" aria-labelledby="tab-pattern">
+      <div class="pane" id="pane-format" role="tabpanel" aria-labelledby="tab-format">
+        <section class="group">
+          <h2>Made for</h2>
+          <div class="mode wide-mode" id="unitList" role="radiogroup" aria-label="Made for">
+            <button type="button" role="radio" data-unit="px"><b>Digital</b><span>Pixels · PNG or SVG</span></button>
+            <button type="button" role="radio" data-unit="in"><b>Print</b><span>Inches · CMYK PDF</span></button>
+          </div>
+          <p class="hint" data-help><b>Digital</b> sizes the canvas in pixels and exports PNG or SVG. <b>Print</b> sizes it in inches, measures gaps and text in points, and exports a CMYK PDF. Switching keeps the design and converts at 300 ppi.</p>
+        </section>
+
         <section class="group">
           <h2>Canvas</h2>
           <p class="hint" id="unitHint" data-help></p>
@@ -52,7 +58,9 @@
           <label class="check"><input type="checkbox" id="roundCorners"> Rounded corners</label>
           <p class="hint" data-help><b>Rounded corners</b> round the canvas to match the shapes: each corner is concentric with the shape corner beside it. They export transparent in PNG and SVG, and unprinted in the PDF.</p>
         </section>
+      </div>
 
+      <div class="pane" id="pane-pattern" role="tabpanel" aria-labelledby="tab-pattern" hidden>
         <section class="group">
           <h2>Pattern</h2>
           <div class="patterns" id="patternList" role="radiogroup" aria-label="Foundational pattern"></div>

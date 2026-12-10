@@ -17,6 +17,21 @@ All notable changes to BSMH Pattern Studio. Versions follow [semver](https://sem
 
 Versions up to 0.1.8 were first published as 0.2.0–0.5.0 and renumbered to fit this plan before any releases were tagged.
 
+## [0.4.13] – 2026-12-10
+
+### Added
+- **Format tab**, first in the row: **Made for** (Digital or Print, moved from
+  the header, now with a short description of each) and **Canvas**. The studio
+  opens on it. Alt + 1–6 switch tabs in the new order.
+
+### Fixed
+- **Inside corners flickered back to the small radius** while resizing or
+  adding frames. The inset left extra points a fraction of a pixel off straight
+  edges; rounding treated them as corners and squeezed the radius of the inside
+  corner next to them. Those points are now removed, and corners are found on
+  the same cleaned outline that's rounded. `tools/check-corners.mjs` checks
+  this across random layouts.
+
 ## [0.4.12] – 2026-12-09
 
 ### Added

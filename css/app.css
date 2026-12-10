@@ -307,3 +307,13 @@ select.headlines { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px
 .brand-logo { height: 13px; margin-bottom: 30px; }
 .brand-logo svg { height: 100%; width: auto; display: block; }
 p.mini { font-size: 11px; font-weight: 700; color: var(--gray100); text-transform: uppercase; letter-spacing: .06em; margin: 10px 0 6px; }
+
+/* Format tab: Digital / Print as two big choices */
+.mode.wide-mode { display: grid; grid-template-columns: 1fr 1fr; margin: 0; width: 100%; padding: 3px; border-radius: 10px; }
+.mode.wide-mode button { padding: 9px 8px; text-align: center; border-radius: 8px; line-height: 1.25; }
+.mode.wide-mode button b { display: block; font-size: 14px; }
+.mode.wide-mode button span { display: block; font-size: 11px; font-weight: 400; color: var(--gray100); margin-top: 2px; }
+
+/* six steps: tighter tabs so they fit the panel without scrolling */
+nav.tabs { gap: 0; padding: 0 12px; }
+nav.tabs button { padding: 10px 5px 9px; font-size: 12.5px; }

@@ -98,8 +98,11 @@ let pick = null;           // shape picking: { mode: 'fit' | 'center', ids: [] }
 let hoverId = null, lastHover = null;
 
 // ---------------- tabs ----------------
-const TABS = [...document.querySelectorAll('.tabs [role=tab]')];
-let activeTab = 0;
+// Internal tab numbers stay as they were (0 Pattern … 4 Export); Format,
+// added later, is 5 but shows first. TAB_ORDER is the order on screen.
+const TABS = ['pattern', 'color', 'photo', 'text', 'export', 'format'].map(id => $('tab-' + id));
+const TAB_ORDER = [5, 0, 1, 2, 3, 4];
+let activeTab = 5;                  // start on Format: decide what you're making first
 function selectTab(i) {
   const t = TABS[i];
   if (!t) return;
@@ -412,6 +415,12 @@ function status(res) {
   if (activeTab === 1) { colorStatus(res); return; }
   if (activeTab === 2) { photoStatus(); return; }
   if (activeTab === 3) { textStatus(); return; }
+  if (activeTab === 5) {
+    const inch = S.unit === 'in';
+    $('status').innerHTML = `<span><b>${inch ? +(S.W / PT).toFixed(3) + ' × ' + +(S.H / PT).toFixed(3) + ' in' : S.W + ' × ' + S.H + ' px'}</b></span>` +
+      `<span>${inch ? 'Print · exports a CMYK PDF' : 'Digital · exports PNG or SVG'}</span>` + (S.rc ? '<span>Rounded corners</span>' : '');
+    return;
+  }
   $('status').innerHTML =
     `<span><b>${res.segments.length}</b> shapes</span>` +
     (res.tiny ? `<span class="warn" title="Outlined in orange on the preview. Try moving or resizing the pattern so the edges land on lines.">⚠ ${res.tiny} tiny shape${res.tiny > 1 ? 's' : ''} at the edges</span>` : '') +
@@ -2167,7 +2176,7 @@ const SHORTCUTS = [
   ['General', [
     [kb(MOD, 'Z'), 'Undo'],
     [kb(SHIFT, MOD, 'Z') + ' / ' + kb(MOD, 'Y'), 'Redo'],
-    [kb(ALT, '1') + '–' + kb('5'), 'Switch tabs (Pattern, Color, Photo, Text, Export)'],
+    [kb(ALT, '1') + '–' + kb('6'), 'Switch tabs (Format, Pattern, Color, Photo, Text, Export)'],
     [kb('?'), 'Show these shortcuts'],
     [kb('Esc'), 'Close dialogs / leave Fit to shapes / clear selection'],
   ]],
@@ -2260,7 +2269,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   // tabs: Alt/Option + 1–6 (by key position, since Option changes the character on a Mac)
-  if (e.altKey && !mod && /^Digit[1-6]$/.test(e.code)) { e.preventDefault(); selectTab(+e.code.slice(5) - 1); return; }
+  if (e.altKey && !mod && /^Digit[1-6]$/.test(e.code)) { e.preventDefault(); selectTab(TAB_ORDER[+e.code.slice(5) - 1]); return; }
   if (e.key === 'Escape') {
     if (pick) exitPick();
     if (colorSel.length) { colorSel = []; render(); }
